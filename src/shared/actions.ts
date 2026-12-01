@@ -1,0 +1,90 @@
+import { z } from 'zod'
+
+export const openUrlActionSchema = z
+  .object({
+    type: z.literal('open_url'),
+    url: z.string().trim().min(1).max(2_048),
+  })
+  .strict()
+
+export const projectActionSchema = z
+  .object({
+    type: z.enum(['open_project', 'open_terminal']),
+    projectName: z.string().trim().min(2).max(60),
+    projectId: z.string().uuid().optional(),
+  })
+  .strict()
+
+export const assistantActionSchema = z.discriminatedUnion('type', [
+  openUrlActionSchema,
+  z
+    .object({
+      type: z.literal('open_project'),
+      projectName: z.string().trim().min(2).max(60),
+      projectId: z.string().uuid().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('open_terminal'),
+      projectName: z.string().trim().min(2).max(60),
+      projectId: z.string().uuid().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('open_app'),
+      appName: z.string().trim().min(1).max(100),
+      appId: z.string().max(300).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('focus_app'),
+      appName: z.string().trim().min(1).max(100),
+      appId: z.string().max(300).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('send_message'),
+      platform: z.literal('telegram'),
+      recipient: z.string().trim().min(1).max(100),
+      message: z.string().trim().min(1).max(2_000),
+    })
+    .strict(),
+])
+
+export type AssistantAction = z.infer<typeof assistantActionSchema>
+export type OpenUrlAction = z.infer<typeof openUrlActionSchema>
+export type ProjectAction = z.infer<typeof projectActionSchema>
+
+export interface ActionProposal {
+  action: AssistantAction
+  summary: string
+}
+
+export interface ClarificationCandidate {
+  id: string
+  name: string
+  detail: string
+}
+
+export type ProjectActionType = 'open_project' | 'open_terminal'
+export type AppActionType = 'open_app' | 'focus_app'
+export type ClarificationActionType = ProjectActionType | AppActionType
+
+export type ActionPlan =
+  | { kind: 'action'; proposal: ActionProposal }
+  | { kind: 'none' }
+  | { kind: 'unsupported'; message: string }
+  | {
+      kind: 'clarification'
+      message: string
+      actionType: ClarificationActionType
+      candidates: ClarificationCandidate[]
+    }
+
+export type ActionExecutionResult =
+  | { ok: true; message: string }
+  | { ok: false; message: string }

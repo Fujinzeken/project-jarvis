@@ -1,0 +1,396 @@
+import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  safeStorage,
+  shell,
+  type IpcMainInvokeEvent,
+} from 'electron'
+import { z } from 'zod'
+
+import { assistantActionSchema, type ActionExecutionResult, type ActionPlan } from '../shared/actions'
+import {
+  apiKeySchema,
+  IPC,
+  settingsPatchSchema,
+  transcriptionRequestSchema,
+  type ApiKeyUpdateResult,
+  type SpeechControlAction,
+  type SpeechPlaybackResult,
+  type SettingsUpdateResult,
+  type TranscriptionErrorCode,
+  type TranscriptionResult,
+} from '../shared/contracts'
+import { ActionService } from './actions'
+import { WindowsAppService } from './appService'
+import { CredentialStore } from './credentials'
+import { WindowsDesktopAdapter } from './desktopAdapter'
+import { HoldShortcutManager } from './holdShortcut'
+import { WorkspaceProjectResolver } from './projectResolver'
+import { SettingsStore } from './settings'
+import { SystemTextToSpeechManager } from './systemTextToSpeech'
+import { TelegramMessageService } from './telegramService'
+import {
+  createSpeechToTextProvider,
+  type HybridSpeechToTextProvider,
+  SttProviderError,
+} from './speechToText'
+
+const pendingTranscriptions = new Map<string, { controller: AbortController; ownerId: number }>()
+const speechRequestSchema = z.object({
+  requestId: z.string().uuid(),
+  text: z.string().trim().min(1).max(2_000),
+})
+const speechControlSchema = z.object({
+  requestId: z.string().uuid(),
+  action: z.enum(['pause', 'resume', 'stop']),
+})
+const actionPlanSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
+const actionExecuteSchema = z.object({ action: assistantActionSchema })
+let mainWindow: BrowserWindow | null = null
+
+function transcriptionFailure(code: TranscriptionErrorCode, message: string): TranscriptionResult {
+  return { ok: false, code, message }
+}
+
+function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+  const window = mainWindow
+  if (!window || window.isDestroyed() || event.sender.id !== window.webContents.id) return false
+
+  const frame = event.senderFrame
+  const mainFrame = event.sender.mainFrame
+  if (!frame || frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId) return false
+
+  try {
+    const frameUrl = new URL(frame.url)
+    if (process.env.ELECTRON_RENDERER_URL) {
+      return frameUrl.origin === new URL(process.env.ELECTRON_RENDERER_URL).origin
+    }
+    return frameUrl.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  } catch {
+    return false
+  }
+}
+
+function assertTrustedSender(event: IpcMainInvokeEvent): void {
+  if (!isTrustedSender(event)) throw new Error('Unauthorized IPC sender.')
+}
+
+function createWindow(): void {
+  const window = new BrowserWindow({
+    width: 430,
+    height: 660,
+    minWidth: 380,
+    minHeight: 540,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#0b0d10',
+    title: 'Jarvis',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  mainWindow = window
+  window.once('ready-to-show', () => window.show())
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event) => event.preventDefault())
+  window.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(permission === 'media' && webContents.id === window.webContents.id)
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void window.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function registerIpc(
+  settings: SettingsStore,
+  hotkeys: HoldShortcutManager,
+  sttProvider: HybridSpeechToTextProvider,
+  credentials: CredentialStore,
+  tts: SystemTextToSpeechManager,
+  actions: ActionService,
+): void {
+  let settingsQueue: Promise<void> = Promise.resolve()
+
+  const updateSettings = (input: unknown): Promise<SettingsUpdateResult> => {
+    const run = settingsQueue.then(async (): Promise<SettingsUpdateResult> => {
+      const parsed = settingsPatchSchema.safeParse(input)
+      if (!parsed.success) return { ok: false, message: 'The settings update is invalid.', settings: settings.get() }
+
+      let patch = parsed.data
+      if (patch.projects) {
+        const seenNames = new Set<string>()
+        const seenIds = new Set<string>()
+        const normalizedProjects = []
+        for (const project of patch.projects) {
+          const nameKey = project.name.toLowerCase()
+          if (seenNames.has(nameKey) || seenIds.has(project.id)) {
+            return { ok: false, message: 'Project names and IDs must be unique.', settings: settings.get() }
+          }
+          seenNames.add(nameKey)
+          seenIds.add(project.id)
+
+          if (!isAbsolute(project.path)) {
+            return { ok: false, message: 'Project paths must be absolute folders.', settings: settings.get() }
+          }
+          const normalizedPath = resolve(project.path)
+          try {
+            if (!(await stat(normalizedPath)).isDirectory()) throw new Error()
+          } catch {
+            return { ok: false, message: `Project folder not found: ${normalizedPath}`, settings: settings.get() }
+          }
+          normalizedProjects.push({ ...project, path: normalizedPath })
+        }
+        patch = { ...patch, projects: normalizedProjects }
+      }
+
+      if (patch.workspaceRoots) {
+        const seenRoots = new Set<string>()
+        const normalizedRoots = []
+        for (const root of patch.workspaceRoots) {
+          if (!isAbsolute(root)) {
+            return { ok: false, message: 'Workspace roots must be absolute folders.', settings: settings.get() }
+          }
+          const normalizedRoot = resolve(root)
+          const key = normalizedRoot.toLowerCase()
+          if (seenRoots.has(key)) {
+            return { ok: false, message: 'Workspace roots must be unique.', settings: settings.get() }
+          }
+          seenRoots.add(key)
+          try {
+            if (!(await stat(normalizedRoot)).isDirectory()) throw new Error()
+          } catch {
+            return { ok: false, message: `Workspace root not found: ${normalizedRoot}`, settings: settings.get() }
+          }
+          normalizedRoots.push(normalizedRoot)
+        }
+        patch = { ...patch, workspaceRoots: normalizedRoots }
+      }
+
+      try {
+        return { ok: true, settings: await settings.update(patch) }
+      } catch {
+        return {
+          ok: false,
+          message: 'Settings could not be saved. Check folder permissions and try again.',
+          settings: settings.get(),
+        }
+      }
+    })
+    settingsQueue = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  const apiKeyFailure = (message: string): ApiKeyUpdateResult => ({
+    ok: false,
+    message,
+    apiKey: credentials.getStatus(),
+    provider: sttProvider.getStatus(),
+  })
+
+  ipcMain.handle(IPC.bootstrap, (event) => {
+    assertTrustedSender(event)
+    return {
+      settings: settings.get(),
+      provider: sttProvider.getStatus(),
+      hotkey: hotkeys.getStatus(),
+      apiKey: credentials.getStatus(),
+    }
+  })
+
+  ipcMain.handle(IPC.setApiKey, async (event, input: unknown): Promise<ApiKeyUpdateResult> => {
+    assertTrustedSender(event)
+    const parsed = apiKeySchema.safeParse(input)
+    if (!parsed.success) return apiKeyFailure('Enter a valid OpenAI API key.')
+
+    try {
+      await credentials.save(parsed.data)
+      sttProvider.setApiKey(parsed.data)
+      return { ok: true, apiKey: credentials.getStatus(), provider: sttProvider.getStatus() }
+    } catch {
+      return apiKeyFailure('The API key could not be saved securely. Check Windows credential storage.')
+    }
+  })
+
+  ipcMain.handle(IPC.clearApiKey, async (event): Promise<ApiKeyUpdateResult> => {
+    assertTrustedSender(event)
+    try {
+      await credentials.clear()
+      sttProvider.setApiKey(null)
+      return { ok: true, apiKey: credentials.getStatus(), provider: sttProvider.getStatus() }
+    } catch {
+      return apiKeyFailure('The API key could not be removed. Close Jarvis and try again.')
+    }
+  })
+
+  ipcMain.handle(IPC.speakText, (event, input: unknown): Promise<SpeechPlaybackResult> => {
+    assertTrustedSender(event)
+    const parsed = speechRequestSchema.safeParse(input)
+    if (!parsed.success) {
+      return Promise.resolve({
+        ok: false,
+        cancelled: false,
+        message: 'The spoken response request is invalid.',
+      })
+    }
+    return tts.speak(parsed.data.requestId, parsed.data.text)
+  })
+
+  ipcMain.handle(IPC.controlSpeech, (event, input: unknown): boolean => {
+    assertTrustedSender(event)
+    const parsed = speechControlSchema.safeParse(input)
+    if (!parsed.success) return false
+    return tts.control(parsed.data.requestId, parsed.data.action as SpeechControlAction)
+  })
+
+  ipcMain.handle(IPC.planAction, async (event, input: unknown): Promise<ActionPlan> => {
+    assertTrustedSender(event)
+    const parsed = actionPlanSchema.safeParse(input)
+    if (!parsed.success) return { kind: 'none' }
+    return actions.plan(parsed.data.transcript)
+  })
+
+  ipcMain.handle(IPC.executeAction, (event, input: unknown): Promise<ActionExecutionResult> => {
+    assertTrustedSender(event)
+    const parsed = actionExecuteSchema.safeParse(input)
+    if (!parsed.success) return Promise.resolve({ ok: false, message: 'That action is not supported.' })
+    return actions.execute(parsed.data.action)
+  })
+
+  ipcMain.handle(IPC.chooseDirectory, async (event) => {
+    assertTrustedSender(event)
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a project folder',
+      properties: ['openDirectory'],
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle(IPC.transcribe, async (event, input: unknown): Promise<TranscriptionResult> => {
+    assertTrustedSender(event)
+    const parsed = transcriptionRequestSchema.safeParse(input)
+    if (!parsed.success) {
+      return transcriptionFailure(
+        'validation',
+        parsed.error.issues[0]?.message ?? 'The transcription request is invalid.',
+      )
+    }
+
+    const request = parsed.data
+    if (pendingTranscriptions.has(request.requestId)) {
+      return transcriptionFailure('validation', 'This transcription request is already in progress.')
+    }
+
+    const controller = new AbortController()
+    pendingTranscriptions.set(request.requestId, { controller, ownerId: event.sender.id })
+    try {
+      return { ok: true, transcript: await sttProvider.transcribe(request, controller.signal) }
+    } catch (error) {
+      if (error instanceof SttProviderError) return transcriptionFailure(error.code, error.message)
+      return transcriptionFailure('unknown', 'Transcription failed unexpectedly. Please try again.')
+    } finally {
+      pendingTranscriptions.delete(request.requestId)
+    }
+  })
+
+  ipcMain.handle(IPC.cancelTranscription, (event, input: unknown) => {
+    assertTrustedSender(event)
+    const requestId = z.string().uuid().safeParse(input)
+    if (!requestId.success) return false
+    const pending = pendingTranscriptions.get(requestId.data)
+    if (!pending || pending.ownerId !== event.sender.id) return false
+    pending.controller.abort()
+    return true
+  })
+
+  ipcMain.handle(IPC.updateSettings, (event, input: unknown): Promise<SettingsUpdateResult> => {
+    assertTrustedSender(event)
+    return updateSettings(input)
+  })
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+  }
+})
+
+if (app.requestSingleInstanceLock()) {
+  app.whenReady().then(async () => {
+  const desktopPath = join(app.getPath('home'), 'Desktop')
+  const defaultWorkspaceRoots = [
+    join(desktopPath, 'Work'),
+    join(desktopPath, 'work'),
+    join(desktopPath, 'projects'),
+    join(desktopPath, 'mobile'),
+  ]
+    .filter((path, index, all) => {
+      return existsSync(path) && all.findIndex((item) => item.toLowerCase() === path.toLowerCase()) === index
+    })
+    .slice(0, 10)
+  if (defaultWorkspaceRoots.length === 0 && existsSync(desktopPath)) {
+    defaultWorkspaceRoots.push(desktopPath)
+  }
+  const settings = new SettingsStore(
+    join(app.getPath('userData'), 'settings.json'),
+    defaultWorkspaceRoots,
+  )
+  const credentials = new CredentialStore(join(app.getPath('userData'), 'credentials.json'), safeStorage)
+  const sttProvider = createSpeechToTextProvider()
+  const tts = new SystemTextToSpeechManager()
+  const desktop = new WindowsDesktopAdapter((url) => shell.openExternal(url, { activate: true }))
+  const projectResolver = new WorkspaceProjectResolver(() => settings.get().workspaceRoots)
+  const apps = new WindowsAppService()
+  const telegram = new TelegramMessageService()
+  const actions = new ActionService(
+    desktop,
+    () => credentials.getApiKey(),
+    () => settings.get().projects,
+    fetch,
+    projectResolver,
+    apps,
+    telegram,
+  )
+  const hotkeys = new HoldShortcutManager(
+    (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),
+    (status) => mainWindow?.webContents.send(IPC.hotkeyStatus, status),
+  )
+
+  app.setAccessibilitySupportEnabled(true)
+  await Promise.all([settings.load(), credentials.load(), sttProvider.initialize(), hotkeys.start()])
+  sttProvider.setApiKey(credentials.getApiKey())
+  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions)
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+  app.on('will-quit', () => {
+    hotkeys.dispose()
+    tts.dispose()
+    pendingTranscriptions.forEach(({ controller }) => controller.abort())
+    pendingTranscriptions.clear()
+  })
+  })
+} else {
+  app.quit()
+}
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

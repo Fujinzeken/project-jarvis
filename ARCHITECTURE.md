@@ -1,0 +1,105 @@
+# Milestone 0 — platform and current architecture
+
+## Repository and host
+
+- The repository began with only `voice-first-desktop-assistant-brief.md`; there was no existing application stack to preserve.
+- Target host: 64-bit Windows 11 Pro.
+- Node.js is available through `fnm`; Rust and Cargo are not installed.
+- This machine has Microsoft Speech Recognizer 8.0 en-US and Microsoft David Desktop installed. A local System.Speech probe completed without any network provider.
+
+## Electron vs Tauri
+
+**Electron remains the best fit for this milestone.** It provides Chromium microphone capture and system speech synthesis, a React development loop, and Node child-process APIs for the two small Windows helpers. It avoids introducing a Rust toolchain and keeps the implementation in TypeScript plus self-contained PowerShell/C# Windows adapters.
+
+Tauri would reduce installation size and idle memory use, but would not remove the need for Windows-specific recognition and modifier-key hooks. Electron's larger download and memory footprint are accepted for the prototype. Packaging and auto-update work remain out of scope.
+
+## Windows capabilities and limitations
+
+### Hold-only global hotkey
+
+Electron `globalShortcut` supports accelerator key-down events, but not modifier-only holds or global key-up events. The app uses a Windows `WH_KEYBOARD_LL` helper hosted by PowerShell instead:
+
+- Hold left or right Ctrl for 350 ms to emit `start`.
+- Release Ctrl to emit `finish`.
+- Pressing another key while Ctrl is down marks a chord; a pending hold is abandoned and an active request emits `cancel` rather than transcribe accidental speech.
+- Events are passed to Electron as fixed JSON lines. Key names, key codes, typed content, and keyboard history are not logged or transmitted.
+- The helper is terminated on shutdown. If it fails, the visible voice button remains functional and the UI shows the unavailable state. A single-instance lock prevents two Jarvis windows from recording on the same hold.
+
+macOS hold-Command support requires a different native adapter and is not claimed.
+
+### Speech-to-text
+
+The default provider is Windows `System.Speech.Recognition.SpeechRecognitionEngine` using its installed default desktop recognizer. The app works in this mode without an account, API key, or network connection.
+
+An optional OpenAI provider uses the current `gpt-transcribe` file model. A key saved through Settings selects OpenAI automatically. If no key is stored, the hybrid provider routes requests to Windows. If a key is present but the API fails, the actionable error is shown; the app does not silently mask an invalid key or exhausted quota.
+
+Chromium `MediaRecorder` produces WebM/Opus where supported. The renderer decodes the recording with Web Audio, resamples it to mono 16 kHz PCM using `OfflineAudioContext`, and encodes a WAV byte array.
+
+- **Windows:** the main process sends WAV bytes as base64 over stdin to a short-lived PowerShell process, which recognizes directly from a `MemoryStream`. No audio file is written.
+- **OpenAI:** the main process sends the WAV bytes as multipart form data to `/v1/audio/transcriptions`. Only the main process sees the key.
+
+Both paths have a 45-second timeout and process/network cancellation. Keys are encrypted with Electron `safeStorage` (Windows DPAPI) before being written as ciphertext. The renderer can set or clear a key but can never read it back.
+
+### Text-to-speech
+
+Chromium's `speechSynthesis` produced no audible output in this Electron setup even though it reported completion. TTS therefore uses Windows `System.Speech.Synthesis.SpeechSynthesizer` through a PowerShell-hosted helper process. The helper reads base64 text on stdin, plays asynchronously through the default audio device, and accepts pause/resume/stop commands. Completion is returned to the main process as a fixed JSON event, and cancellation terminates the helper.
+
+The app does not force a remote voice or call a TTS API. No TTS credential or usage cost exists. **Settings → Test system voice** exercises the same path used by real responses.
+
+### Desktop actions
+
+Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`, `focus_app`, and a narrowly scoped Telegram `send_message`. The flow remains defense-in-depth:
+
+1. A local rule-based planner recognizes explicit open/visit/go-to commands, spoken URL punctuation (`dot`, `slash`, `colon`, ports), URL-shaped targets, pinned project aliases, and folders discovered under workspace roots.
+2. A filesystem resolver indexes direct project folders inside each approved workspace root (adding a nested parent as a root covers deeper layouts), skips dependency/build folders, and matches exact compact folder names. Duplicate names produce a clarification list rather than a guess. If no exact match exists, up to four similar folder names are offered. Candidates carry stable path-derived UUIDs; the follow-up selection resolves that ID against the current indexed roots.
+3. If the local parser cannot resolve an action-like request and an API key exists, `gpt-6-luna` produces a strict JSON-schema proposal. The model cannot execute anything and receives only relevant project names.
+4. URL targets are normalized to HTTP(S); local hostnames default to HTTP, public domains to HTTPS.
+5. The renderer sends a typed action proposal to the main process. Clarifications remain renderer state and become an action only after an explicit candidate choice.
+6. The main process reparses it with a strict discriminated-union schema.
+7. The action registry validates it again. Project actions carry only a name, never a path or command.
+8. The main process resolves that name against pinned projects and indexed workspace roots, rechecks that the folder exists, and uses canonical data.
+9. Installed apps are indexed from user/system Start Menu `.lnk` files. Launching resolves an indexed shortcut, requires an `.exe` target, and can follow an auto-updater's versioned install family when the shortcut target is stale.
+10. Focus targets come from currently visible, titled Windows processes. The app uses `WScript.Shell.AppActivate` on the resolved process ID; no keystrokes are injected.
+11. Telegram messages use Windows UI Automation against the already-authenticated desktop app. The worker verifies an exact contact display name, checks the active chat title, refuses to overwrite an existing draft, inserts the exact message via the composer value pattern, and verifies the composer cleared after Enter. Any failed verification aborts without claiming success. Fully specified message commands are treated as authorization; missing fields ask for clarification. No Telegram credentials are stored.
+12. The policy engine allows registered low-risk actions and explicitly authorized Telegram sends; other high-risk actions are denied until confirmation exists.
+13. The desktop adapter calls `shell.openExternal` for URLs, a known installed editor executable for projects, Windows Terminal (or PowerShell) with a working directory for terminals, and the indexed app/window helpers for apps. No shell command execution occurs.
+14. The UI displays the action and reports failure without a success claim.
+
+Credentials in URLs, whitespace, non-HTTP schemes, `file:`, `javascript:`, `data:`, ambiguous targets, malformed model output, unknown projects, missing folders, ambiguous folder names, unknown apps, and missing windows are rejected before the desktop adapter. LLM failure falls back to the local planner. Typing, message sending, arbitrary path opening outside approved roots, terminal commands, and shell commands remain future work behind stronger confirmation boundaries.
+
+## Current flow
+
+```text
+Hold Ctrl / visible button
+  -> typed Zustand request lifecycle
+  -> MediaRecorder microphone capture
+  -> in-memory Web Audio decode + mono 16 kHz WAV encode
+  -> isolated preload IPC
+  -> validated + sender-authorized main-process request
+  -> configured provider: OpenAI gpt-transcribe, or Windows MemoryStream recognition
+  -> transcript in UI
+  -> local typed action planner
+  -> main-process schema + registry + policy
+  -> validated low-risk executor or unsupported response
+  -> optional Windows SAPI speech helper
+```
+
+## Process and security boundaries
+
+- **Renderer:** UI, microphone lifecycle, WAV encoding, and system speech synthesis.
+- **Preload:** narrow typed IPC methods; no general IPC send API and no runtime schema dependency inside the sandbox.
+- **Main:** Windows speech processes, OpenAI requests, DPAPI-encrypted credentials, persistent settings, global hold helper, and cancellation ownership.
+- `contextIsolation` and `sandbox` are enabled; `nodeIntegration` is disabled.
+- IPC is restricted to the app's own main frame and expected renderer origin. Requests and settings are validated again in the main process.
+- Audio is capped at 60 seconds and 12 MiB. Raw audio and transcripts are not logged or persisted by the app.
+- Navigation and new windows are denied; microphone permission is limited to the app's own renderer.
+- Settings updates are serialized. API keys exist only in memory and as DPAPI ciphertext; they are never returned to the renderer or written to logs.
+- There is no generated code or shell execution. The action surface is limited to typed, policy-checked URL, workspace-discovered project, and terminal-directory operations.
+
+## Verification results and limits
+
+TypeScript checks, unit tests, and production builds cover request transitions, cancellation, validation, provider mapping, and packaging. Native helper smoke tests verify ready/start/finish events for a real Ctrl hold and cancel behavior for Ctrl chords. A System.Speech probe verifies the installed default recognizer independently of the UI.
+
+An end-to-end Windows smoke test also injected a real Ctrl hold while the local system voice played a phrase through the speakers. The microphone captured audio, Windows returned a transcript, and Jarvis spoke the response without any API or mock server. The synthetic speaker-to-microphone phrase was transcribed imperfectly, proving the pipeline but not recognition accuracy.
+
+Real-world recognition quality varies by voice and microphone; synthetic probe text has already demonstrated that ordinary and technical words can be misrecognized. Audible output quality and daily-use accuracy require human testing and are not inferred from a successful process exit. The OpenAI adapter's request and error mapping are unit-tested with a mocked endpoint; a real authenticated transcription remains dependent on the user's key and network.

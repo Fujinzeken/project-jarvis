@@ -1,0 +1,59 @@
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+
+import { app } from 'electron'
+import { z } from 'zod'
+
+const resultSchema = z.union([
+  z.object({ ok: z.literal(true), recipient: z.string() }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+])
+
+export class TelegramMessageService {
+  async send(recipient: string, message: string): Promise<void> {
+    const scriptPath = join(app.getAppPath(), 'resources', 'windows', 'telegram-message.ps1')
+    const output = await new Promise<string>((resolve, reject) => {
+      const child = spawn(
+        'powershell.exe',
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-STA',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          scriptPath,
+          '-RecipientBase64',
+          Buffer.from(recipient, 'utf8').toString('base64'),
+          '-MessageBase64',
+          Buffer.from(message, 'utf8').toString('base64'),
+        ],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      let stdout = ''
+      let stderr = ''
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        stdout += chunk
+      })
+      child.stderr.on('data', (chunk: string) => {
+        if (stderr.length < 4_000) stderr += chunk
+      })
+      child.once('error', () => reject(new Error('Windows could not start Telegram automation.')))
+      child.once('exit', () => {
+        if (stdout.trim()) resolve(stdout)
+        else reject(new Error(stderr.trim() || 'Telegram automation returned no result.'))
+      })
+    })
+
+    let parsed: z.infer<typeof resultSchema>
+    try {
+      parsed = resultSchema.parse(JSON.parse(output.trim()))
+    } catch {
+      throw new Error('Telegram automation returned an unreadable result.')
+    }
+    if (!parsed.ok) throw new Error(parsed.message)
+  }
+}

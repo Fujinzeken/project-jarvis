@@ -1,0 +1,15 @@
+export const IPC = {
+  bootstrap: 'app:bootstrap',
+  transcribe: 'stt:transcribe',
+  cancelTranscription: 'stt:cancel',
+  updateSettings: 'settings:update',
+  setApiKey: 'credentials:set-api-key',
+  clearApiKey: 'credentials:clear-api-key',
+  speakText: 'tts:speak',
+  controlSpeech: 'tts:control',
+  planAction: 'actions:plan',
+  executeAction: 'actions:execute',
+  chooseDirectory: 'projects:choose-directory',
+  globalHold: 'voice:hold',
+  hotkeyStatus: 'voice:hotkey-status',
+} as const

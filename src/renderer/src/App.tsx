@@ -1,0 +1,541 @@
+import { useEffect, useState, type ReactNode } from 'react'
+
+import { editorLabels, type EditorId, type ProjectConfig } from '../../shared/projects'
+import { assistantStore, useAssistantStore } from './store'
+
+const STATUS_COPY = {
+  idle: { label: 'Ready', detail: 'Hold Ctrl and speak.' },
+  listening: { label: 'Listening', detail: 'Release Ctrl when you’re done.' },
+  transcribing: { label: 'Transcribing', detail: 'Turning your voice into text…' },
+  planning: { label: 'Planning', detail: 'Understanding what you asked for.' },
+  executing: { label: 'Executing', detail: 'Carrying out the approved action.' },
+  speaking: { label: 'Speaking', detail: 'Reading the response aloud.' },
+  error: { label: 'Needs attention', detail: 'Something interrupted the request.' },
+} as const
+
+function Icon({ children, size = 18 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height={size}
+      viewBox="0 0 24 24"
+      width={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    >
+      {children}
+    </svg>
+  )
+}
+
+const MicIcon = () => (
+  <Icon size={22}>
+    <rect height="11" rx="4" width="6" x="9" y="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+  </Icon>
+)
+
+const SettingsIcon = () => (
+  <Icon>
+    <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+    <circle cx="16" cy="7" r="2" />
+    <circle cx="8" cy="17" r="2" />
+  </Icon>
+)
+
+function Waveform() {
+  return (
+    <div className="waveform" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5, 6].map((bar) => (
+        <span key={bar} style={{ animationDelay: `${bar * 90}ms` }} />
+      ))}
+    </div>
+  )
+}
+
+function SettingsPanel() {
+  const settings = useAssistantStore((state) => state.settings)
+  const provider = useAssistantStore((state) => state.provider)
+  const hotkey = useAssistantStore((state) => state.hotkey)
+  const apiKey = useAssistantStore((state) => state.apiKey)
+  const apiKeySaving = useAssistantStore((state) => state.apiKeySaving)
+  const saving = useAssistantStore((state) => state.settingsSaving)
+  const error = useAssistantStore((state) => state.settingsError)
+  const setOpen = useAssistantStore((state) => state.setSettingsOpen)
+  const update = useAssistantStore((state) => state.updateSettings)
+  const saveApiKey = useAssistantStore((state) => state.saveApiKey)
+  const clearApiKey = useAssistantStore((state) => state.clearApiKey)
+  const testVoice = useAssistantStore((state) => state.testVoice)
+  const chooseDirectory = useAssistantStore((state) => state.chooseDirectory)
+  const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [projectName, setProjectName] = useState('')
+  const [projectPath, setProjectPath] = useState('')
+  const [projectEditor, setProjectEditor] = useState<EditorId>('vscode')
+
+  const applyApiKey = async () => {
+    if (await saveApiKey(apiKeyDraft.trim())) setApiKeyDraft('')
+  }
+
+  const browseProject = async () => {
+    const selected = await chooseDirectory()
+    if (selected) setProjectPath(selected)
+  }
+
+  const addWorkspaceRoot = async () => {
+    const selected = await chooseDirectory()
+    if (selected) await update({ workspaceRoots: [...settings.workspaceRoots, selected] })
+  }
+
+  const removeWorkspaceRoot = async (root: string) => {
+    await update({ workspaceRoots: settings.workspaceRoots.filter((entry) => entry !== root) })
+  }
+
+  const addProject = async () => {
+    const project: ProjectConfig = {
+      id: crypto.randomUUID(),
+      name: projectName.trim(),
+      path: projectPath.trim(),
+      editor: projectEditor,
+    }
+    if (await update({ projects: [...settings.projects, project] })) {
+      setProjectName('')
+      setProjectPath('')
+      setProjectEditor('vscode')
+    }
+  }
+
+  const removeProject = async (projectId: string) => {
+    await update({ projects: settings.projects.filter((project) => project.id !== projectId) })
+  }
+
+  return (
+    <section className="settings-panel" aria-label="Settings" role="dialog" aria-modal="true">
+      <div className="settings-header">
+        <div>
+          <span className="eyebrow">PREFERENCES</span>
+          <h2>Settings</h2>
+        </div>
+        <button className="icon-button" onClick={() => setOpen(false)} aria-label="Close settings">
+          <Icon><path d="m6 6 12 12M18 6 6 18" /></Icon>
+        </button>
+      </div>
+
+      <div className="settings-body">
+        {error && <div className="inline-error" role="alert">{error}</div>}
+
+        <div className="setting-block">
+          <label>Workspace roots</label>
+          <p>Jarvis finds project folders by name under these approved roots. You do not need to add every project.</p>
+
+          {settings.workspaceRoots.length > 0 && (
+            <div className="project-list">
+              {settings.workspaceRoots.map((root) => (
+                <div className="project-item" key={root}>
+                  <div className="project-item-main">
+                    <code>{root}</code>
+                  </div>
+                  <button
+                    className="text-button"
+                    disabled={saving}
+                    onClick={() => void removeWorkspaceRoot(root)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button className="small-button root-add-button" disabled={saving} onClick={() => void addWorkspaceRoot()}>
+            Add workspace root
+          </button>
+        </div>
+
+        <div className="setting-block">
+          <label>Pinned projects (optional)</label>
+          <p>Use these to give a project a custom alias or choose an editor other than VS Code. Discovered folders use VS Code.</p>
+
+          {settings.projects.length > 0 && (
+            <div className="project-list">
+              {settings.projects.map((project) => (
+                <div className="project-item" key={project.id}>
+                  <div className="project-item-main">
+                    <strong>{project.name}</strong>
+                    <span>{editorLabels[project.editor]}</span>
+                    <code>{project.path}</code>
+                  </div>
+                  <button
+                    className="text-button"
+                    disabled={saving}
+                    onClick={() => void removeProject(project.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="project-form">
+            <input
+              aria-label="Project name"
+              placeholder="Project name"
+              value={projectName}
+              onChange={(event) => setProjectName(event.target.value)}
+              maxLength={60}
+            />
+            <div className="project-path-row">
+              <input
+                aria-label="Project folder"
+                placeholder="C:\path\to\project"
+                value={projectPath}
+                onChange={(event) => setProjectPath(event.target.value)}
+                maxLength={500}
+              />
+              <button className="small-button" disabled={saving} onClick={() => void browseProject()}>
+                Browse
+              </button>
+            </div>
+            <div className="project-path-row">
+              <select
+                aria-label="Editor"
+                value={projectEditor}
+                onChange={(event) => setProjectEditor(event.target.value as EditorId)}
+              >
+                <option value="vscode">VS Code</option>
+                <option value="cursor">Cursor</option>
+                <option value="windsurf">Windsurf</option>
+              </select>
+              <button
+                className="small-button"
+                disabled={saving || !projectName.trim() || !projectPath.trim()}
+                onClick={() => void addProject()}
+              >
+                Add project
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="setting-block">
+          <label>Global voice control</label>
+          <div className="hotkey-display">
+            <kbd>{hotkey?.label ?? 'Hold Ctrl'}</kbd>
+            <span className={`status-dot ${hotkey?.registered ? 'ready' : 'warning'}`} />
+          </div>
+          <p>Hold either Ctrl key for 350 ms and speak. Release to transcribe. Normal Ctrl shortcuts are left alone.</p>
+          {hotkey && !hotkey.registered && <span className="field-help">{hotkey.message}</span>}
+        </div>
+
+        <div className="setting-block">
+          <label htmlFor="api-key">OpenAI API key</label>
+          <p>Optional. Used for higher-accuracy transcription and natural-language action planning. Without a key, Windows speech and local URL parsing are used.</p>
+          {apiKey?.configured ? (
+            <div className="api-key-active">
+              <span><span className="status-dot ready" /> Key saved securely</span>
+              <button
+                className="text-button"
+                disabled={apiKeySaving}
+                onClick={() => void clearApiKey()}
+              >
+                Remove key
+              </button>
+            </div>
+          ) : (
+            <div className="shortcut-editor">
+              <input
+                id="api-key"
+                type="password"
+                value={apiKeyDraft}
+                onChange={(event) => setApiKeyDraft(event.target.value)}
+                placeholder="sk-…"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={!apiKey?.secureStorageAvailable || apiKeySaving}
+              />
+              <button
+                className="small-button"
+                disabled={!apiKey?.secureStorageAvailable || apiKeySaving || apiKeyDraft.trim().length < 20}
+                onClick={() => void applyApiKey()}
+              >
+                {apiKeySaving ? 'Saving…' : 'Save key'}
+              </button>
+            </div>
+          )}
+          <span className="field-help">
+            {apiKey?.message ?? 'The key is encrypted with Windows DPAPI and is never shown again.'}
+          </span>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <label htmlFor="speech-enabled">Spoken responses</label>
+            <p>Use the installed system voice to read responses aloud.</p>
+            <button className="text-button" onClick={testVoice}>Test system voice</button>
+          </div>
+          <button
+            id="speech-enabled"
+            className={`switch ${settings.speechEnabled ? 'on' : ''}`}
+            role="switch"
+            aria-checked={settings.speechEnabled}
+            disabled={saving}
+            onClick={() => void update({ speechEnabled: !settings.speechEnabled })}
+          >
+            <span />
+          </button>
+        </div>
+
+        <div className="provider-card">
+          <div className="provider-card-heading">
+            <span className={`status-dot ${provider?.configured ? 'ready' : 'warning'}`} />
+            <strong>{provider?.label ?? 'Windows speech-to-text'}</strong>
+          </div>
+          <code>{provider?.model ?? 'Checking system speech…'}</code>
+          <p>{provider?.message ?? 'Loading provider settings…'}</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export function App() {
+  const status = useAssistantStore((state) => state.status)
+  const transcript = useAssistantStore((state) => state.transcript)
+  const response = useAssistantStore((state) => state.response)
+  const lastAction = useAssistantStore((state) => state.lastAction)
+  const pendingClarification = useAssistantStore((state) => state.pendingClarification)
+  const chooseClarification = useAssistantStore((state) => state.chooseClarification)
+  const error = useAssistantStore((state) => state.error)
+  const notice = useAssistantStore((state) => state.notice)
+  const speechPaused = useAssistantStore((state) => state.speechPaused)
+  const settingsOpen = useAssistantStore((state) => state.settingsOpen)
+  const provider = useAssistantStore((state) => state.provider)
+  const hotkey = useAssistantStore((state) => state.hotkey)
+  const settings = useAssistantStore((state) => state.settings)
+  const startListening = useAssistantStore((state) => state.startListening)
+  const finishListening = useAssistantStore((state) => state.finishListening)
+  const cancel = useAssistantStore((state) => state.cancel)
+  const stopSpeaking = useAssistantStore((state) => state.stopSpeaking)
+  const replaySpeaking = useAssistantStore((state) => state.replaySpeaking)
+  const toggleSpeechPause = useAssistantStore((state) => state.toggleSpeechPause)
+  const dismissError = useAssistantStore((state) => state.dismissError)
+  const setSettingsOpen = useAssistantStore((state) => state.setSettingsOpen)
+
+  useEffect(() => {
+    void assistantStore.getState().bootstrap()
+    const removeHoldListener = window.jarvis.onGlobalHold((phase) => {
+      assistantStore.getState().handleGlobalHold(phase)
+    })
+    const removeHotkeyStatusListener = window.jarvis.onHotkeyStatus((status) => {
+      assistantStore.getState().setHotkeyStatus(status)
+    })
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const state = assistantStore.getState()
+      if (state.status === 'listening' || state.status === 'transcribing') state.cancel()
+      else if (state.settingsOpen) state.setSettingsOpen(false)
+      else if (state.status !== 'idle') state.cancel()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      removeHoldListener()
+      removeHotkeyStatusListener()
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  const statusCopy = STATUS_COPY[status]
+  const busy =
+    status === 'listening' ||
+    status === 'transcribing' ||
+    status === 'planning' ||
+    status === 'executing'
+  const primaryBusy = status === 'transcribing' || status === 'planning' || status === 'executing'
+
+  const primaryAction = () => {
+    if (status === 'listening') void finishListening()
+    else if (!primaryBusy) void startListening()
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-mark">J</div>
+          <div>
+            <h1>JARVIS</h1>
+            <span>VOICE ASSISTANT</span>
+          </div>
+        </div>
+        <button
+          className="icon-button"
+          aria-label="Open settings"
+          disabled={busy || status === 'speaking'}
+          onClick={() => setSettingsOpen(true)}
+        >
+          <SettingsIcon />
+        </button>
+      </header>
+
+      <section className="assistant-content">
+        <div className="status-block" role="status" aria-live="polite">
+          <div className={`status-pill ${status}`}>
+            <span className="status-dot" />
+            {statusCopy.label}
+          </div>
+          <h2>{statusCopy.detail}</h2>
+          <p>{status === 'idle' ? 'Hold, speak, and release. Try “Open localhost:3000 in my browser.”' : status === 'error' ? 'Review the message below, then try again.' : 'You can cancel at any time.'}</p>
+        </div>
+
+        {status === 'listening' && <Waveform />}
+
+        <div className={`primary-control-wrap ${status}`}>
+          {status === 'listening' && <span className="listening-ring" aria-hidden="true" />}
+          <button
+            className={`primary-control ${status}`}
+            onClick={primaryAction}
+            disabled={primaryBusy}
+            aria-label={status === 'listening' ? 'Finish recording and transcribe' : 'Start voice request'}
+          >
+            {primaryBusy ? <span className="spinner" /> : status === 'listening' ? (
+              <Icon size={22}><rect height="10" rx="2" width="10" x="7" y="7" fill="currentColor" stroke="none" /></Icon>
+            ) : <MicIcon />}
+          </button>
+        </div>
+
+        <button className="primary-label" onClick={primaryAction} disabled={primaryBusy}>
+          {status === 'listening'
+            ? 'Finish & transcribe'
+            : status === 'transcribing'
+              ? 'Transcribing…'
+              : status === 'planning'
+                ? 'Planning…'
+                : status === 'executing'
+                  ? 'Executing…'
+                  : status === 'speaking'
+                    ? 'New voice request'
+                    : 'Start talking'}
+        </button>
+        <span className="shortcut-hint">
+          <kbd>{hotkey?.label ?? 'Hold Ctrl'}</kbd>
+        </span>
+
+        {busy && <button className="text-button cancel-button" onClick={cancel}>Cancel request <span>Esc</span></button>}
+
+        {notice && <div className="notice" role="status">{notice}</div>}
+        {error && (
+          <div className="error-card" role="alert">
+            <div className="error-title"><Icon size={17}><path d="M12 8v5M12 17h.01M10.3 3.8 2.6 17.2A2 2 0 0 0 4.3 20.2h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z" /></Icon><strong>Request interrupted</strong></div>
+            <p>{error}</p>
+            <button className="text-button" onClick={dismissError}>Dismiss</button>
+          </div>
+        )}
+
+        <section className={`transcript-card ${transcript ? 'has-content' : ''}`} aria-label="Transcript">
+          <div className="card-label"><span>YOUR VOICE</span>{transcript && <span className="tiny-check">✓</span>}</div>
+          <p aria-live="polite">
+            {transcript || (status === 'listening' ? 'Your words will appear here after you finish.' : status === 'transcribing' ? 'Listening back to the recording…' : 'Your transcript will appear here.')}
+          </p>
+        </section>
+
+        {pendingClarification && (
+          <section className="clarification-card" aria-label="Project clarification">
+            <div className="card-label">
+              <span>PROJECT MATCHES</span>
+              <span className="action-status">CHOOSE ONE</span>
+            </div>
+            <p>{pendingClarification.message}</p>
+            <div className="candidate-list">
+              {pendingClarification.candidates.map((candidate, index) => (
+                <button
+                  className="candidate-button"
+                  key={candidate.id}
+                  onClick={() => void chooseClarification(candidate)}
+                >
+                  <span className="candidate-number">{index + 1}</span>
+                  <span className="candidate-main">
+                    <strong>{candidate.name}</strong>
+                    <code>{candidate.detail}</code>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <span className="candidate-help">Click one, or say “the first one.”</span>
+          </section>
+        )}
+
+        {lastAction && (
+          <section className={`action-card ${lastAction.status}`} aria-label="Action">
+            <div className="card-label">
+              <span>ACTION</span>
+              <span className="action-status">
+                {lastAction.status === 'executing' ? 'RUNNING' : lastAction.status === 'completed' ? 'DONE' : 'FAILED'}
+              </span>
+            </div>
+            <div className="action-row">
+              <span className="action-glyph"><Icon size={16}><path d="M14 4h6v6M20 4l-8 8M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5" /></Icon></span>
+              <div>
+                <strong>{lastAction.summary}</strong>
+                {lastAction.action.type === 'open_url' ? (
+                  <code>{lastAction.action.url}</code>
+                ) : lastAction.action.type === 'send_message' ? (
+                  <code>{lastAction.action.recipient} · Telegram</code>
+                ) : 'projectName' in lastAction.action ? (
+                  <code>{lastAction.action.projectName}</code>
+                ) : (
+                  <code>{lastAction.action.appName}</code>
+                )}
+              </div>
+            </div>
+            {lastAction.action.type === 'send_message' && (
+              <p className="message-preview">{lastAction.action.message}</p>
+            )}
+            {lastAction.message && <p>{lastAction.message}</p>}
+          </section>
+        )}
+
+        {response && (
+          <section className="response-card" aria-label="Assistant response">
+            <div className="card-label"><span>JARVIS</span><span className="speaker-label">{settings.speechEnabled ? 'SPOKEN RESPONSE' : 'SPEECH OFF'}</span></div>
+            <p>{response}</p>
+            <div className="speech-controls">
+              {status === 'speaking' ? (
+                <>
+                  <button className="text-button" onClick={toggleSpeechPause}>{speechPaused ? 'Resume' : 'Pause'}</button>
+                  <button className="text-button" onClick={stopSpeaking}>Stop</button>
+                </>
+              ) : (
+                <button className="text-button" disabled={!settings.speechEnabled} onClick={replaySpeaking}>Replay</button>
+              )}
+            </div>
+          </section>
+        )}
+
+        {provider && !provider.configured && (
+          <button className="setup-banner" onClick={() => setSettingsOpen(true)}>
+            <span className="status-dot warning" />
+            <span><strong>Windows speech needs setup</strong><small>Open Settings for installation instructions.</small></span>
+            <Icon size={16}><path d="m9 18 6-6-6-6" /></Icon>
+          </button>
+        )}
+        {hotkey && !hotkey.registered && (
+          <button className="setup-banner" onClick={() => setSettingsOpen(true)}>
+            <span className="status-dot warning" />
+            <span><strong>Hold Ctrl is unavailable</strong><small>Use the visible button or restart Jarvis.</small></span>
+            <Icon size={16}><path d="m9 18 6-6-6-6" /></Icon>
+          </button>
+        )}
+      </section>
+
+      <footer className="app-footer">
+        <span><Icon size={13}><rect height="8" rx="3" width="5" x="9.5" y="3" /><path d="M6 10a6 6 0 0 0 12 0M12 16v3" /></Icon> {provider?.id === 'openai' ? 'OpenAI active' : 'Local speech'}</span>
+        <span>Push-to-talk · M2</span>
+      </footer>
+
+      {settingsOpen && <SettingsPanel />}
+    </main>
+  )
+}

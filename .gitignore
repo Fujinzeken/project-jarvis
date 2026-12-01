@@ -1,0 +1,26 @@
+# Dependencies and build output
+node_modules/
+out/
+dist/
+release/
+coverage/
+*.tsbuildinfo
+
+# Local runtime, credentials, and secrets
+.env
+.env.*
+!.env.example
+credentials.json
+settings.json
+
+# Test and development artifacts
+artifacts/
+.test-tmp-*/
+*.log
+*.tmp
+
+# Editor and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

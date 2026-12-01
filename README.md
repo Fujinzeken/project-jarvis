@@ -1,0 +1,146 @@
+# Project Jarvis — Milestone 1
+
+A Windows-first desktop voice loop built with Electron, React, and TypeScript. It uses the **installed Windows speech recognizer and system voices by default**. You can optionally add an OpenAI key in Settings for higher-accuracy cloud transcription; with no saved key, Jarvis automatically falls back to Windows speech.
+
+**Safe actions:** voice commands can open validated `http`/`https` URLs, launch installed apps, focus running windows, open project folders in VS Code/Cursor/Windsurf, open a terminal at a project, and send fully specified Telegram DMs. Folders are discovered by name under approved workspace roots, so you do not need to pin every project. Everything passes a typed action registry and policy engine. Direct URL/app phrasing is handled locally; an optional OpenAI intent planner handles more natural phrasing.
+
+**Not included:** general typing into applications, Slack/email messaging, cross-app contact memory, running terminal commands, always-on listening, wake words, shell execution, chat history, or third-party account integrations.
+
+## Run
+
+Prerequisites:
+
+- Windows 11 with a microphone
+- Node.js 22 or newer
+- A Windows desktop speech recognizer (this machine has Microsoft Speech Recognizer en-US)
+
+```powershell
+npm install
+npm run dev
+```
+
+On this host, where Node is available through `fnm` but not on PowerShell's PATH:
+
+```powershell
+fnm exec --using=24.15.0 cmd /c "npm install"
+fnm exec --using=24.15.0 cmd /c "npm run dev"
+```
+
+No `.env` file is used. The app works without an API key, or you can open **Settings → OpenAI transcription key** and paste a key.
+
+- The key is encrypted with Windows DPAPI and stored only as ciphertext in Electron's user-data folder.
+- The full key is never returned to or displayed by the renderer after saving, and it is never logged.
+- With a key, recordings go to OpenAI `gpt-transcribe` after Ctrl is released. Voice transcripts may also be sent to `gpt-6-luna` for intent planning when local URL parsing cannot resolve the request. Both are usage-billed by OpenAI.
+- Direct phrases such as “Open localhost colon 3000” and “Open example dot com” are handled locally with no intent-planning call.
+- Remove the key in Settings to return to fully local Windows recognition and local URL parsing.
+- Invalid keys, quota problems, and network failures are shown as errors; remove the key to fall back to Windows speech.
+- No key is bundled with the repository.
+
+If npm is configured to ignore dependency install scripts and startup reports `Electron uninstall`, download the local Windows binary once with:
+
+```powershell
+fnm exec --using=24.15.0 cmd /c "node node_modules\electron\install.js"
+```
+
+## Hold-to-talk controls
+
+- **Hold either Ctrl key for 350 ms:** start recording.
+- **Keep holding Ctrl while speaking; release it:** finish and transcribe.
+- **Press another key while holding Ctrl:** treat it as a normal Ctrl chord and cancel the voice request rather than transcribing it. A quick chord shorter than 350 ms never starts recording.
+- **Start talking / Finish & transcribe:** visible-button fallback.
+- **Escape while Jarvis is focused** or **Cancel request:** cancel capture/transcription.
+- **Pause/Resume, Stop, and Replay:** control spoken output.
+- Recording automatically finishes after 60 seconds.
+
+### Workspace roots and projects
+
+Open **Settings → Workspace roots** to approve folders Jarvis may search. On this machine the defaults include:
+
+- `Desktop\Work`
+- `Desktop\projects`
+- `Desktop\mobile`
+
+Each root is treated as a container whose direct child folders are projects. Add a deeper parent as another root when needed. Jarvis discovers those folders by spoken name. For example, with no pinned project:
+
+- “Open text to audio in VS Code.”
+- “Open a terminal in text to audio.”
+
+**Pinned projects** are optional overrides for a custom alias or an editor other than the VS Code default for discovered folders.
+
+The planner never supplies a raw path or command. It supplies a project name; the main process resolves that name under the approved roots, rechecks the folder, and uses canonical discovered data. If several folders match, Jarvis asks which one and shows each path. Say “the second one” or click a candidate. If no exact match exists, it offers up to four similar project names. It never guesses.
+
+Terminal actions only open a terminal at the folder and never run a command.
+
+### Send a Telegram message
+
+Fully explicit commands can send through the already-logged-in Telegram Desktop app—no OAuth or separate token:
+
+- “Open Telegram and DM Alex: This is a test from Jarvis.”
+- “Send a message to Alex on Telegram saying I’ll call later.”
+- “Tell Alex on Telegram that I’ll call later.”
+
+The adapter uses Windows UI Automation and the current Telegram window. If the intended chat is already active it does **not** search or disturb that chat. Otherwise it uses Telegram contact search, requires an exact display-name match, verifies the active chat title, refuses to overwrite an existing draft, inserts the exact message, and confirms the composer cleared after pressing Enter. It fails closed and claims no success if any verification fails.
+
+A complete explicit command is treated as authorization to send; missing recipient, message body, or platform produces a clarification instead. Cross-contact memory and platform inference are not implemented yet, so specify the platform unless Telegram is already part of the command.
+
+### Launch or focus apps
+
+Jarvis indexes installed Start Menu shortcuts and lists visible windows:
+
+- “Open Slack.”
+- “Launch Cursor.”
+- “Switch to Chrome.”
+- “Focus Slack.”
+
+The planner supplies an app name, never an executable path or command. Launching resolves only a Start Menu shortcut whose target is an `.exe`; stale auto-updater shortcuts are redirected only to a newer executable in the same install family. Focusing uses a visible window process and never injects keystrokes.
+
+### Open a website
+
+Say:
+
+- “Open localhost:3000 in my browser.”
+- “Open localhost colon 3000 in my browser.”
+- “Go to example.com.”
+- “Visit example.com slash docs.”
+- “Open my local dev server on port 3000.” (LLM planner when a key is configured)
+
+Direct URL conventions are normalized locally. With an API key, unresolved action-like phrasing goes to a strict structured-output planner using `gpt-6-luna`; model output is only a proposal and still passes URL validation, the action registry, and policy in the main process. The UI shows the proposed URL and completion/failure before speaking the result. Only `http` and `https` are accepted; credentials in URLs, `file:`, `javascript:`, `data:`, and unknown schemes are rejected. App, project, and terminal commands currently return an explicit unsupported message rather than guessing.
+
+Electron's normal `globalShortcut` API cannot detect modifier-only key releases. On Windows, Jarvis therefore runs a small PowerShell-hosted low-level keyboard hook. It emits only `start`, `finish`, and `cancel` events; it does not log, store, or transmit keystrokes. Other key events are used only to detect Ctrl chords. The hook is process-local, is removed when the helper exits, and never changes Windows keyboard settings.
+
+## System speech and privacy
+
+- **Default speech-to-text:** `System.Speech.Recognition.SpeechRecognitionEngine` with its installed desktop recognizer and a dictation grammar. No network request is made in this mode.
+- **Optional cloud speech-to-text:** OpenAI `gpt-transcribe` through the audio transcriptions API. A saved, authenticated key selects this provider automatically. Audio is sent only after the user releases Ctrl.
+- **Optional cloud intent planning:** OpenAI `gpt-6-luna` with strict JSON-schema output, called only for action-like phrasing the local parser cannot resolve. At current list pricing this is a fraction of a cent per command; no call is made for direct URL commands.
+- Chromium records the microphone. The renderer decodes and resamples the result to mono 16 kHz PCM WAV in memory.
+- In local mode, WAV bytes go through stdin to a short-lived PowerShell process using a memory stream. **No audio file is created.**
+- **Text-to-speech:** Windows `System.Speech.Synthesis.SpeechSynthesizer` plays through the default audio device using the installed system voice. The app does not use a browser speech engine, remote voice, or TTS credential. Use **Settings → Test system voice** to verify output.
+- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and transcripts are not logged or persisted by the app.
+
+Windows recognition quality depends on the microphone, language pack, voice, and technical vocabulary. OpenAI is available because the default system engine can be materially less accurate, especially for names and code terms.
+
+## Verify
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+```
+
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, IPC schema limits, URL/project/terminal/app planning, explicit Telegram message parsing, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries.
+
+## Known limitations
+
+- The system recognizer and hold-only global hotkey are currently Windows-only. The visible voice button remains available if the hook cannot start.
+- The default recognizer on this machine is en-US; arbitrary language selection is intentionally not exposed until installed-recognizer selection is implemented.
+- OpenAI transcription is usage-billed, and a network/authentication failure does not automatically hide behind Windows speech while a key is configured; the error is shown so a bad key or quota is visible.
+- Recognition quality and audible speaker quality still need a human daily-use test.
+- No production installer/auto-updater is configured. Packaging must include both files under `resources/windows/`.
+- macOS hold-Command support would need a separate native adapter.
+
+## Next smallest step
+
+Add a safe message-draft handoff: dictate text, show the exact draft, and place it on the clipboard or insert it only after explicit confirmation. Sending messages should require a dedicated Slack/email integration with recipient preview and a final user approval. Arbitrary terminal commands and shell execution remain separate higher-risk capabilities.

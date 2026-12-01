@@ -1,0 +1,573 @@
+import { createStore } from 'zustand/vanilla'
+
+import type {
+  ActionProposal,
+  AssistantAction,
+  ClarificationActionType,
+  ClarificationCandidate,
+} from '../../shared/actions'
+import {
+  MAX_AUDIO_BYTES,
+  type ApiKeyStatus,
+  type AppSettings,
+  type Bootstrap,
+  type GlobalHoldPhase,
+  type HotkeyStatus,
+  type ProviderStatus,
+  type SettingsPatch,
+} from '../../shared/contracts'
+import type {
+  ActionService,
+  AudioCaptureService,
+  AudioEncoderService,
+  CaptureSession,
+  CredentialsService,
+  SettingsService,
+  SpeechToTextService,
+  TextToSpeechService,
+} from './services/types'
+
+export type AssistantStatus =
+  | 'idle'
+  | 'listening'
+  | 'transcribing'
+  | 'planning'
+  | 'executing'
+  | 'speaking'
+  | 'error'
+
+export interface ActionView {
+  action: AssistantAction
+  summary: string
+  status: 'executing' | 'completed' | 'failed'
+  message?: string
+}
+
+export interface ClarificationView {
+  message: string
+  actionType: ClarificationActionType
+  candidates: ClarificationCandidate[]
+}
+
+function compact(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function selectClarificationCandidate(
+  candidates: ClarificationCandidate[],
+  transcript: string,
+): ClarificationCandidate | null {
+  const compactTranscript = compact(transcript)
+  const nameMatches = candidates.filter(
+    (candidate) => compact(candidate.name).length >= 3 && compactTranscript.includes(compact(candidate.name)),
+  )
+  if (nameMatches.length === 1) return nameMatches[0]
+
+  const ordinalPatterns = [
+    /\b(?:the\s+)?first(?:\s+one)?\b|\b(?:number|option)\s+one\b|^\s*one\s*[.!?]?\s*$/i,
+    /\b(?:the\s+)?second(?:\s+one)?\b|\b(?:number|option)\s+two\b|^\s*two\s*[.!?]?\s*$/i,
+    /\b(?:the\s+)?third(?:\s+one)?\b|\b(?:number|option)\s+three\b|^\s*three\s*[.!?]?\s*$/i,
+    /\b(?:the\s+)?fourth(?:\s+one)?\b|\b(?:number|option)\s+four\b|^\s*four\s*[.!?]?\s*$/i,
+  ]
+  for (let index = 0; index < Math.min(candidates.length, ordinalPatterns.length); index += 1) {
+    if (ordinalPatterns[index].test(transcript)) return candidates[index]
+  }
+  return null
+}
+
+function clarificationAction(
+  actionType: ClarificationActionType,
+  candidate: ClarificationCandidate,
+): AssistantAction {
+  if (actionType === 'open_app' || actionType === 'focus_app') {
+    return { type: actionType, appName: candidate.name, appId: candidate.id }
+  }
+  return { type: actionType, projectName: candidate.name, projectId: candidate.id }
+}
+
+function clarificationSummary(
+  actionType: ClarificationActionType,
+  candidate: ClarificationCandidate,
+): string {
+  if (actionType === 'open_terminal') return `Open a terminal in ${candidate.name}`
+  if (actionType === 'focus_app') return `Focus ${candidate.name}`
+  if (actionType === 'open_app') return `Open ${candidate.name}`
+  return `Open ${candidate.name}`
+}
+
+export interface AssistantServices {
+  capture: AudioCaptureService
+  encoder: AudioEncoderService
+  stt: SpeechToTextService
+  tts: TextToSpeechService
+  settings: SettingsService
+  credentials: CredentialsService
+  actions: ActionService
+  createRequestId?: () => string
+}
+
+export interface AssistantStoreState {
+  status: AssistantStatus
+  transcript: string
+  response: string
+  lastAction: ActionView | null
+  pendingClarification: ClarificationView | null
+  error: string | null
+  notice: string | null
+  speechPaused: boolean
+  settingsOpen: boolean
+  settingsSaving: boolean
+  settingsError: string | null
+  settings: AppSettings
+  provider: ProviderStatus | null
+  hotkey: HotkeyStatus | null
+  apiKey: ApiKeyStatus | null
+  apiKeySaving: boolean
+  bootstrap: () => Promise<void>
+  startListening: () => Promise<void>
+  finishListening: () => Promise<void>
+  handleGlobalHold: (phase: GlobalHoldPhase) => void
+  setHotkeyStatus: (status: HotkeyStatus) => void
+  chooseClarification: (candidate: ClarificationCandidate) => Promise<void>
+  cancel: () => void
+  stopSpeaking: () => void
+  replaySpeaking: () => void
+  testVoice: () => void
+  toggleSpeechPause: () => void
+  dismissError: () => void
+  setSettingsOpen: (open: boolean) => void
+  updateSettings: (patch: SettingsPatch) => Promise<boolean>
+  chooseDirectory: () => Promise<string | null>
+  saveApiKey: (apiKey: string) => Promise<boolean>
+  clearApiKey: () => Promise<boolean>
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
+export function createAssistantStore(services: AssistantServices) {
+  return createStore<AssistantStoreState>((set, get) => {
+    let operation = 0
+    let captureSession: CaptureSession | null = null
+    let transcriptionId: string | null = null
+    let finishRequested = false
+    const createRequestId = services.createRequestId ?? (() => crypto.randomUUID())
+
+    const fail = (message: string) => {
+      set({ status: 'error', error: message, notice: null, speechPaused: false })
+    }
+
+    const speakResponse = async (text: string, activeOperation: number) => {
+      set({ status: 'speaking', speechPaused: false, error: null, settingsOpen: false })
+      try {
+        await services.tts.speak(text)
+        if (operation === activeOperation && get().status === 'speaking') {
+          set({ status: 'idle', speechPaused: false })
+        }
+      } catch (error) {
+        if (operation === activeOperation) fail(errorMessage(error, 'The response could not be spoken.'))
+      }
+    }
+
+    const runProposal = async (
+      proposal: ActionProposal,
+      activeOperation: number,
+    ): Promise<string | null> => {
+      set({ status: 'executing', lastAction: { ...proposal, status: 'executing' } })
+      const execution = await services.actions.execute(proposal.action)
+      if (operation !== activeOperation) return null
+      if (!execution.ok) {
+        set({ lastAction: { ...proposal, status: 'failed', message: execution.message } })
+        fail(execution.message)
+        return null
+      }
+      set({ lastAction: { ...proposal, status: 'completed', message: execution.message } })
+      return execution.message
+    }
+
+    return {
+      status: 'idle',
+      transcript: '',
+      response: '',
+      lastAction: null,
+      pendingClarification: null,
+      error: null,
+      notice: null,
+      speechPaused: false,
+      settingsOpen: false,
+      settingsSaving: false,
+      settingsError: null,
+      settings: { speechEnabled: true, projects: [], workspaceRoots: [] },
+      provider: null,
+      hotkey: null,
+      apiKey: null,
+      apiKeySaving: false,
+
+      bootstrap: async () => {
+        try {
+          const bootstrap: Bootstrap = await services.settings.load()
+          set({
+            settings: bootstrap.settings,
+            provider: bootstrap.provider,
+            hotkey: bootstrap.hotkey,
+            apiKey: bootstrap.apiKey,
+            settingsError: bootstrap.hotkey.registered ? null : bootstrap.hotkey.message,
+          })
+        } catch (error) {
+          fail(errorMessage(error, 'Jarvis could not load its settings. Restart the app and try again.'))
+        }
+      },
+
+      startListening: async () => {
+        const status = get().status
+        if (
+          status === 'listening' ||
+          status === 'transcribing' ||
+          status === 'planning' ||
+          status === 'executing'
+        ) {
+          return
+        }
+
+        const activeOperation = ++operation
+        finishRequested = false
+        transcriptionId = null
+        services.tts.stop()
+        set({
+          status: 'listening',
+          transcript: '',
+          response: '',
+          lastAction: null,
+          error: null,
+          notice: null,
+          speechPaused: false,
+          settingsOpen: false,
+        })
+
+        try {
+          const session = await services.capture.start({
+            onMaxDuration: () => {
+              if (operation !== activeOperation || get().status !== 'listening') return
+              set({ notice: 'Recording limit reached. Transcribing the captured audio.' })
+              void get().finishListening()
+            },
+            onError: (error) => {
+              if (operation !== activeOperation) return
+              ++operation
+              captureSession?.cancel()
+              captureSession = null
+              fail(error.message)
+            },
+          })
+
+          if (operation !== activeOperation) {
+            session.cancel()
+            return
+          }
+
+          captureSession = session
+          if (finishRequested) void get().finishListening()
+        } catch (error) {
+          if (operation === activeOperation) {
+            captureSession = null
+            fail(errorMessage(error, 'The microphone could not be started.'))
+          }
+        }
+      },
+
+      finishListening: async () => {
+        if (get().status !== 'listening') return
+        if (!captureSession) {
+          finishRequested = true
+          return
+        }
+
+        const session = captureSession
+        finishRequested = false
+        const activeOperation = operation
+        const requestId = createRequestId()
+        transcriptionId = requestId
+        set({ status: 'transcribing', error: null, speechPaused: false })
+
+        try {
+          const recording = await session.stop()
+          if (operation !== activeOperation) return
+          if (recording.blob.size > MAX_AUDIO_BYTES) {
+            throw new Error('The recording is too large to transcribe. Keep requests under one minute.')
+          }
+
+          const audio = await services.encoder.encode(recording.blob)
+          if (operation !== activeOperation) return
+          const result = await services.stt.transcribe({
+            requestId,
+            audio,
+            mimeType: 'audio/wav',
+            durationMs: recording.durationMs,
+          })
+          if (operation !== activeOperation) return
+
+          if (!result.ok) {
+            if (result.code !== 'cancelled') fail(result.message)
+            return
+          }
+
+          const transcript = result.transcript.trim()
+          if (!transcript) {
+            fail('No speech was detected. Try again and speak a little closer to the microphone.')
+            return
+          }
+
+          set({ transcript, error: null, notice: null, status: 'planning', lastAction: null })
+
+          const pending = get().pendingClarification
+          if (pending) {
+            const selected = selectClarificationCandidate(pending.candidates, transcript)
+            if (selected) {
+              set({ pendingClarification: null })
+              const result = await runProposal(
+                {
+                  action: clarificationAction(pending.actionType, selected),
+                  summary: clarificationSummary(pending.actionType, selected),
+                },
+                activeOperation,
+              )
+              if (!result) return
+              set({ response: result, error: null, notice: null })
+              if (get().settings.speechEnabled) await speakResponse(result, activeOperation)
+              else set({ status: 'idle' })
+              return
+            }
+            set({ pendingClarification: null })
+          }
+
+          const plan = await services.actions.plan(transcript)
+          if (operation !== activeOperation) return
+
+          let response: string
+          if (plan.kind === 'action') {
+            const result = await runProposal(plan.proposal, activeOperation)
+            if (!result) return
+            response = result
+          } else if (plan.kind === 'clarification') {
+            response = plan.message
+            set({
+              pendingClarification: {
+                message: plan.message,
+                actionType: plan.actionType,
+                candidates: plan.candidates,
+              },
+              response,
+              error: null,
+              notice: null,
+            })
+            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+            else set({ status: 'idle' })
+            return
+          } else if (plan.kind === 'unsupported') {
+            response = plan.message
+          } else {
+            response = `I heard: ${transcript}`
+          }
+
+          set({ response, error: null, notice: null })
+          if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+          else set({ status: 'idle' })
+        } catch (error) {
+          if (operation === activeOperation) {
+            fail(errorMessage(error, 'The request could not be completed. Please try again.'))
+          }
+        } finally {
+          if (captureSession === session) captureSession = null
+          if (transcriptionId === requestId) transcriptionId = null
+        }
+      },
+
+      handleGlobalHold: (phase) => {
+        const status = get().status
+        if (phase === 'cancel') {
+          if (status !== 'idle') get().cancel()
+          return
+        }
+        if (phase === 'finish') {
+          if (status === 'listening') void get().finishListening()
+          return
+        }
+        if (status === 'transcribing' || status === 'planning' || status === 'executing') {
+          set({ notice: 'Finish the current request before starting another one.' })
+        } else if (status !== 'listening') {
+          void get().startListening()
+        }
+      },
+
+      setHotkeyStatus: (hotkey) => set({ hotkey }),
+
+      chooseClarification: async (candidate) => {
+        const pending = get().pendingClarification
+        if (!pending) return
+        const activeOperation = ++operation
+        services.tts.stop()
+        set({ pendingClarification: null, error: null, notice: null })
+        const result = await runProposal(
+          {
+            action: clarificationAction(pending.actionType, candidate),
+            summary: clarificationSummary(pending.actionType, candidate),
+          },
+          activeOperation,
+        )
+        if (!result) return
+        set({ response: result })
+        if (get().settings.speechEnabled) await speakResponse(result, activeOperation)
+        else set({ status: 'idle' })
+      },
+
+      cancel: () => {
+        const previousStatus = get().status
+        ++operation
+        finishRequested = false
+        captureSession?.cancel()
+        captureSession = null
+        if (transcriptionId) void services.stt.cancel(transcriptionId).catch(() => false)
+        transcriptionId = null
+        services.tts.stop()
+        set({
+          status: 'idle',
+          lastAction: null,
+          pendingClarification: null,
+          error: null,
+          notice: previousStatus === 'idle' ? null : 'Request canceled.',
+          speechPaused: false,
+        })
+      },
+
+      stopSpeaking: () => {
+        if (get().status !== 'speaking') return
+        ++operation
+        services.tts.stop()
+        set({ status: 'idle', speechPaused: false, notice: null })
+      },
+
+      replaySpeaking: () => {
+        const response = get().response
+        if (!response) return
+        const activeOperation = ++operation
+        services.tts.stop()
+        set({ error: null, notice: null })
+        void speakResponse(response, activeOperation)
+      },
+
+      testVoice: () => {
+        const activeOperation = ++operation
+        services.tts.stop()
+        set({
+          error: null,
+          notice: null,
+          response: 'This is the Jarvis system voice.',
+          speechPaused: false,
+        })
+        void speakResponse('This is the Jarvis system voice.', activeOperation)
+      },
+
+      toggleSpeechPause: () => {
+        if (get().status !== 'speaking') return
+        if (get().speechPaused) {
+          services.tts.resume()
+          set({ speechPaused: false })
+        } else {
+          services.tts.pause()
+          set({ speechPaused: true })
+        }
+      },
+
+      dismissError: () => {
+        if (get().status === 'error') set({ status: 'idle', error: null })
+      },
+
+      setSettingsOpen: (open) => {
+        const status = get().status
+        if (
+          open &&
+          (status === 'listening' ||
+            status === 'transcribing' ||
+            status === 'planning' ||
+            status === 'executing' ||
+            status === 'speaking')
+        ) {
+          return
+        }
+        set({ settingsOpen: open, settingsError: null })
+      },
+
+      updateSettings: async (patch) => {
+        set({ settingsSaving: true, settingsError: null })
+        let result
+        try {
+          result = await services.settings.update(patch)
+        } catch (error) {
+          set({
+            settingsSaving: false,
+            settingsError: errorMessage(error, 'Settings could not be updated. Please try again.'),
+          })
+          return false
+        }
+        if (!result.ok) {
+          set({ settingsSaving: false, settingsError: result.message, settings: result.settings })
+          return false
+        }
+
+        set({ settingsSaving: false, settings: result.settings, settingsError: null })
+        if (!result.settings.speechEnabled && get().status === 'speaking') get().stopSpeaking()
+        return true
+      },
+
+      chooseDirectory: async () => {
+        try {
+          return await services.settings.chooseDirectory()
+        } catch (error) {
+          set({ settingsError: errorMessage(error, 'The folder picker could not be opened.') })
+          return null
+        }
+      },
+
+      saveApiKey: async (apiKey) => {
+        set({ apiKeySaving: true, settingsError: null })
+        try {
+          const result = await services.credentials.setApiKey(apiKey)
+          if (!result.ok) {
+            set({ apiKeySaving: false, settingsError: result.message, apiKey: result.apiKey, provider: result.provider })
+            return false
+          }
+          set({ apiKeySaving: false, apiKey: result.apiKey, provider: result.provider, settingsError: null })
+          return true
+        } catch (error) {
+          set({
+            apiKeySaving: false,
+            settingsError: errorMessage(error, 'The API key could not be saved securely.'),
+          })
+          return false
+        }
+      },
+
+      clearApiKey: async () => {
+        set({ apiKeySaving: true, settingsError: null })
+        try {
+          const result = await services.credentials.clearApiKey()
+          if (!result.ok) {
+            set({ apiKeySaving: false, settingsError: result.message, apiKey: result.apiKey, provider: result.provider })
+            return false
+          }
+          set({ apiKeySaving: false, apiKey: result.apiKey, provider: result.provider, settingsError: null })
+          return true
+        } catch (error) {
+          set({
+            apiKeySaving: false,
+            settingsError: errorMessage(error, 'The API key could not be removed.'),
+          })
+          return false
+        }
+      },
+    }
+  })
+}
+
+export type AssistantStore = ReturnType<typeof createAssistantStore>

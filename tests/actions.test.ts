@@ -1,0 +1,567 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import {
+  ActionRegistry,
+  ActionService,
+  normalizeHttpUrl,
+  OpenAiIntentPlanner,
+  parseExplicitTelegramMessage,
+  PolicyEngine,
+  RuleBasedActionPlanner,
+  type AppLauncher,
+  type DesktopAdapter,
+  type MessageSender,
+  type ProjectResolver,
+} from '../src/main/actions'
+import type { ProjectConfig } from '../src/shared/projects'
+
+const PROJECT: ProjectConfig = {
+  id: '6d28f90f-37b1-4f3b-a767-f49f79195c72',
+  name: 'AudioNarrator',
+  path: 'C:\\dev\\AudioNarrator',
+  editor: 'vscode',
+}
+
+function desktop(overrides: Partial<DesktopAdapter> = {}): DesktopAdapter {
+  return {
+    openUrl: vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined),
+    openProject: vi.fn<(project: ProjectConfig) => Promise<void>>().mockResolvedValue(undefined),
+    openTerminal: vi.fn<(project: ProjectConfig) => Promise<void>>().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
+function resolver(overrides: Partial<ProjectResolver> = {}): ProjectResolver {
+  return {
+    findMatches: vi.fn().mockResolvedValue([]),
+    findSimilar: vi.fn().mockResolvedValue([]),
+    resolveByName: vi.fn().mockResolvedValue(null),
+    resolveById: vi.fn().mockResolvedValue(null),
+    ...overrides,
+  }
+}
+
+function apps(overrides: Partial<AppLauncher> = {}): AppLauncher {
+  return {
+    findMatches: vi.fn().mockResolvedValue({ exact: [], similar: [] }),
+    open: vi.fn().mockResolvedValue(undefined),
+    focus: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
+function messages(overrides: Partial<MessageSender> = {}): MessageSender {
+  return {
+    send: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  }
+}
+
+describe('spoken URL planning', () => {
+  const planner = new RuleBasedActionPlanner()
+
+  it('plans a local development URL as HTTP', () => {
+    expect(planner.plan('Open localhost:3000 in my browser')).toEqual({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_url', url: 'http://localhost:3000/' },
+        summary: 'Open localhost in your browser',
+      },
+    })
+  })
+
+  it('adds HTTPS to a spoken domain and strips command filler', () => {
+    expect(planner.plan('Jarvis, please visit example.com in the browser')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'open_url', url: 'https://example.com/' } },
+    })
+  })
+
+  it('understands spoken punctuation and ports', () => {
+    expect(planner.plan('Open localhost colon 3000 in my browser.')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { url: 'http://localhost:3000/' } },
+    })
+    expect(planner.plan('Open localhost 3000 in my browser')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { url: 'http://localhost:3000/' } },
+    })
+    expect(planner.plan('Visit example dot com slash docs')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { url: 'https://example.com/docs' } },
+    })
+  })
+
+  it('preserves explicit paths and query strings', () => {
+    expect(planner.plan('Go to https://example.com/docs?page=2')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { url: 'https://example.com/docs?page=2' } },
+    })
+  })
+
+  it('reports unsupported app/project requests instead of guessing', () => {
+    expect(planner.plan('Open VS Code')).toEqual({
+      kind: 'unsupported',
+      message:
+        'I could not resolve a project folder or safe web address. Check your workspace roots or say the full URL.',
+    })
+  })
+
+  it('leaves general conversation unplanned', () => {
+    expect(planner.plan('What is the weather today?')).toEqual({ kind: 'none' })
+  })
+})
+
+describe('LLM intent planning', () => {
+  it('uses a strict model call for natural URL phrasing the local parser does not recognize', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  kind: 'open_url',
+                  url: 'http://localhost:3000/',
+                  projectName: '',
+                  message: '',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+    const service = new ActionService(desktop(), () => 'sk-test-key-long-enough', () => [], fetchImpl)
+
+    await expect(service.plan('Open my local dev server on port 3000')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'open_url', url: 'http://localhost:3000/' } },
+    })
+
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('https://api.openai.com/v1/chat/completions')
+    const body = JSON.parse(String(init?.body))
+    expect(body).toMatchObject({
+      model: 'gpt-6-luna',
+      reasoning_effort: 'none',
+      response_format: { type: 'json_schema' },
+    })
+  })
+
+  it('still validates a model-proposed URL against the same safety rules', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  kind: 'open_url',
+                  url: 'javascript:alert(1)',
+                  projectName: '',
+                  message: '',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+    const planner = new OpenAiIntentPlanner('sk-test-key-long-enough', fetchImpl)
+
+    await expect(planner.plan('Open my dashboard')).resolves.toMatchObject({
+      kind: 'unsupported',
+    })
+  })
+
+  it('falls back to the local planner when the LLM is unavailable', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new Error('offline'))
+    const service = new ActionService(desktop(), () => 'sk-test-key-long-enough', () => [], fetchImpl)
+
+    await expect(service.plan('Open localhost colon 3000 in my browser')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: { action: { url: 'http://localhost:3000/' } },
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    await expect(service.plan('Open something vague')).resolves.toMatchObject({
+      kind: 'unsupported',
+    })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+
+  it('does not call an LLM without an API key', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const service = new ActionService(desktop(), () => null, () => [], fetchImpl)
+
+    await expect(service.plan('Open something vague')).resolves.toMatchObject({ kind: 'unsupported' })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('URL validation', () => {
+  it.each([
+    ['example.com', 'https://example.com/'],
+    ['www.example.com/a', 'https://www.example.com/a'],
+    ['http://localhost:8080', 'http://localhost:8080/'],
+    ['127.0.0.1:3000', 'http://127.0.0.1:3000/'],
+  ])('normalizes %s', (input, expected) => {
+    expect(normalizeHttpUrl(input)).toBe(expected)
+  })
+
+  it.each([
+    'javascript:alert(1)',
+    'file:///C:/Windows/System32',
+    'data:text/html,hello',
+    'ftp://example.com/file',
+    'https://user:password@example.com',
+    'not a url',
+    'example',
+  ])('rejects unsafe or ambiguous input: %s', (input) => {
+    expect(normalizeHttpUrl(input)).toBeNull()
+  })
+})
+
+describe('action policy and execution', () => {
+  it('allows the low-risk registered URL action', () => {
+    const registry = new ActionRegistry()
+    const definition = registry.get('open_url')
+    expect(definition).toBeDefined()
+    expect(new PolicyEngine().evaluate(definition!)).toMatchObject({ allowed: true })
+  })
+
+  it('denies medium/high-risk definitions until confirmation exists', () => {
+    expect(
+      new PolicyEngine().evaluate({
+        type: 'open_url',
+        label: 'Synthetic',
+        risk: 'high',
+        validate: () => null,
+      }),
+    ).toMatchObject({ allowed: false, requiresConfirmation: true })
+  })
+
+  it('executes a validated URL through the injected desktop adapter', async () => {
+    const adapter = desktop()
+    const service = new ActionService(adapter)
+
+    await expect(
+      service.execute({ type: 'open_url', url: 'https://example.com/path' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Opened example.com in your browser.',
+    })
+    expect(adapter.openUrl).toHaveBeenCalledWith('https://example.com/path')
+  })
+
+  it('never sends unsafe URLs to the desktop adapter', async () => {
+    const adapter = desktop()
+    const service = new ActionService(adapter)
+
+    for (const url of ['javascript:alert(1)', 'file:///C:/secret', 'https://user:pass@example.com']) {
+      await expect(service.execute({ type: 'open_url', url })).resolves.toMatchObject({ ok: false })
+    }
+    expect(adapter.openUrl).not.toHaveBeenCalled()
+  })
+
+  it('reports a desktop adapter failure without claiming success', async () => {
+    const adapter = desktop({
+      openUrl: vi.fn().mockRejectedValue(new Error('failed')),
+    })
+    const service = new ActionService(adapter)
+
+    await expect(service.execute({ type: 'open_url', url: 'https://example.com' })).resolves.toEqual({
+      ok: false,
+      message: 'Windows could not open that address in your browser.',
+    })
+  })
+})
+
+describe('explicit Telegram messages', () => {
+  it('parses a fully specified DM command', () => {
+    expect(
+      parseExplicitTelegramMessage('Open Telegram and DM Alex: This is a test from Jarvis.'),
+    ).toEqual({
+      kind: 'action',
+      proposal: {
+        action: {
+          type: 'send_message',
+          platform: 'telegram',
+          recipient: 'Alex',
+          message: 'This is a test from Jarvis.',
+        },
+        summary: 'Send a Telegram message to Alex',
+      },
+    })
+  })
+
+  it('parses send/tell phrasing', () => {
+    expect(
+      parseExplicitTelegramMessage(
+        'Open Telegram and send a message to Alex, tell her the research papers will be ready by 2pm.',
+      ),
+    ).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: {
+          recipient: 'Alex',
+          message: 'the research papers will be ready by 2pm.',
+        },
+      },
+    })
+    expect(
+      parseExplicitTelegramMessage('Tell Alex on Telegram that I will call later.'),
+    ).toMatchObject({
+      kind: 'action',
+      proposal: { action: { recipient: 'Alex', message: 'I will call later.' } },
+    })
+  })
+
+  it('asks for a platform or missing message instead of guessing', () => {
+    expect(parseExplicitTelegramMessage('Message Alex saying hello')).toMatchObject({
+      kind: 'unsupported',
+    })
+    expect(parseExplicitTelegramMessage('Open Telegram and DM Alex')).toMatchObject({
+      kind: 'unsupported',
+    })
+  })
+
+  it('executes through the Telegram message sender', async () => {
+    const sender = messages()
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      sender,
+    )
+
+    await expect(
+      service.execute({
+        type: 'send_message',
+        platform: 'telegram',
+        recipient: 'Alex',
+        message: 'Hello from Jarvis.',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Message sent to Alex on Telegram.',
+    })
+    expect(sender.send).toHaveBeenCalledWith('Alex', 'Hello from Jarvis.')
+  })
+})
+
+describe('app actions', () => {
+  const slack = {
+    id: '0b63e06e-c1fc-56ad-9e0b-12d36719e7bd',
+    name: 'Slack',
+    detail: 'Installed app',
+  }
+  const chrome = {
+    id: 'chrome',
+    name: 'Chrome',
+    detail: 'GitHub - Google Chrome',
+  }
+
+  it('plans a launch for an installed app', async () => {
+    const launcher = apps({
+      findMatches: vi.fn().mockResolvedValue({ exact: [slack], similar: [] }),
+    })
+    const service = new ActionService(desktop(), () => null, () => [], fetch, undefined, launcher)
+
+    await expect(service.plan('Open Slack')).resolves.toEqual({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_app', appName: 'Slack', appId: slack.id },
+        summary: 'Open Slack',
+      },
+    })
+    expect(launcher.findMatches).toHaveBeenCalledWith('Open Slack', 'open')
+  })
+
+  it('plans focus for a running app', async () => {
+    const launcher = apps({
+      findMatches: vi.fn().mockResolvedValue({ exact: [chrome], similar: [] }),
+    })
+    const service = new ActionService(desktop(), () => null, () => [], fetch, undefined, launcher)
+
+    await expect(service.plan('Switch to Chrome')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'focus_app', appName: 'Chrome', appId: 'chrome' } },
+    })
+    expect(launcher.findMatches).toHaveBeenCalledWith('Switch to Chrome', 'focus')
+  })
+
+  it('asks for clarification when multiple apps match', async () => {
+    const other = { ...slack, id: 'other-slack', name: 'Slack Beta' }
+    const launcher = apps({
+      findMatches: vi.fn().mockResolvedValue({ exact: [slack, other], similar: [] }),
+    })
+    const service = new ActionService(desktop(), () => null, () => [], fetch, undefined, launcher)
+
+    await expect(service.plan('Open Slack')).resolves.toMatchObject({
+      kind: 'clarification',
+      actionType: 'open_app',
+      candidates: [{ name: 'Slack' }, { name: 'Slack Beta' }],
+    })
+  })
+
+  it('executes open and focus through the app launcher', async () => {
+    const launcher = apps()
+    const service = new ActionService(desktop(), () => null, () => [], fetch, undefined, launcher)
+
+    await expect(
+      service.execute({ type: 'open_app', appName: 'Slack', appId: slack.id }),
+    ).resolves.toEqual({ ok: true, message: 'Opened Slack.' })
+    expect(launcher.open).toHaveBeenCalledWith(slack.id, 'Slack')
+
+    await expect(
+      service.execute({ type: 'focus_app', appName: 'Chrome', appId: 'chrome' }),
+    ).resolves.toEqual({ ok: true, message: 'Focused Chrome.' })
+    expect(launcher.focus).toHaveBeenCalledWith('chrome', 'Chrome')
+  })
+})
+
+describe('configured project planning and execution', () => {
+  const planner = new RuleBasedActionPlanner()
+  const projects = [PROJECT]
+
+  it('plans an alias into the configured editor action', () => {
+    expect(planner.plan('Open AudioNarrator in VS Code', projects)).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_project', projectName: 'AudioNarrator' },
+      },
+    })
+  })
+
+  it('plans a terminal without a command', () => {
+    expect(planner.plan('Open a terminal in the AudioNarrator project', projects)).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_terminal', projectName: 'AudioNarrator' },
+      },
+    })
+  })
+
+  it('does not plan an unknown project', () => {
+    expect(planner.plan('Open UnknownProject in VS Code', projects)).toMatchObject({
+      kind: 'unsupported',
+    })
+  })
+
+  it('executes project and terminal actions through canonical configured data', async () => {
+    const adapter = desktop()
+    const service = new ActionService(adapter, () => null, () => projects)
+
+    await expect(
+      service.execute({ type: 'open_project', projectName: 'audio narrator' }),
+    ).resolves.toEqual({ ok: true, message: 'Opened AudioNarrator in VS Code.' })
+    expect(adapter.openProject).toHaveBeenCalledWith(PROJECT)
+
+    await expect(
+      service.execute({ type: 'open_terminal', projectName: 'AudioNarrator' }),
+    ).resolves.toEqual({ ok: true, message: 'Opened a terminal in AudioNarrator.' })
+    expect(adapter.openTerminal).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('rejects a project that is no longer configured', async () => {
+    const adapter = desktop()
+    const service = new ActionService(adapter, () => null, () => [])
+
+    await expect(
+      service.execute({ type: 'open_project', projectName: 'AudioNarrator' }),
+    ).resolves.toEqual({
+      ok: false,
+      message: 'That project is not configured and could not be found in a workspace root.',
+    })
+    expect(adapter.openProject).not.toHaveBeenCalled()
+  })
+
+  it('asks for clarification when duplicate folder names match', async () => {
+    const duplicate = { ...PROJECT, id: '3ca2d6ad-8b21-4eef-a7c2-00ea3f5bb3a9', path: 'C:\\dev\\other\\AudioNarrator' }
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      resolver({ findMatches: vi.fn().mockResolvedValue([PROJECT, duplicate]) }),
+    )
+
+    const plan = await service.plan('Open AudioNarrator in VS Code')
+    expect(plan).toMatchObject({
+      kind: 'clarification',
+      actionType: 'open_project',
+      candidates: [{ detail: PROJECT.path }, { detail: duplicate.path }],
+    })
+    expect(plan.kind === 'clarification' && plan.message).toContain('multiple folders')
+  })
+
+  it('offers similar folders when no exact project matches', async () => {
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      resolver({ findSimilar: vi.fn().mockResolvedValue([PROJECT]) }),
+    )
+
+    await expect(service.plan('Open audio narrator old in VS Code')).resolves.toMatchObject({
+      kind: 'clarification',
+      candidates: [{ name: 'AudioNarrator' }],
+    })
+  })
+
+  it('executes a clarified candidate by stable project id', async () => {
+    const adapter = desktop()
+    const service = new ActionService(
+      adapter,
+      () => null,
+      () => [],
+      fetch,
+      resolver({ resolveById: vi.fn().mockResolvedValue(PROJECT) }),
+    )
+
+    await expect(
+      service.execute({
+        type: 'open_project',
+        projectName: 'AudioNarrator',
+        projectId: PROJECT.id,
+      }),
+    ).resolves.toEqual({ ok: true, message: 'Opened AudioNarrator in VS Code.' })
+    expect(adapter.openProject).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('uses the LLM to map natural project phrasing to a configured alias', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  kind: 'open_terminal',
+                  url: '',
+                  projectName: 'AudioNarrator',
+                  message: '',
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    )
+    const service = new ActionService(desktop(), () => 'sk-key', () => projects, fetchImpl)
+
+    await expect(service.plan('Start a shell in my narrator app')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'open_terminal', projectName: 'AudioNarrator' } },
+    })
+  })
+})
