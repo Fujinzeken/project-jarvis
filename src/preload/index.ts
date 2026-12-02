@@ -21,6 +21,8 @@ const api: JarvisApi = {
     ipcRenderer.invoke(IPC.controlSpeech, { requestId, action }),
   planAction: (transcript) => ipcRenderer.invoke(IPC.planAction, { transcript }),
   executeAction: (action) => ipcRenderer.invoke(IPC.executeAction, { action }),
+  followUpAction: (transcript, steps) =>
+    ipcRenderer.invoke(IPC.followUpAction, { transcript, steps }),
   respondToConversation: (transcript: string) =>
     ipcRenderer.invoke(IPC.conversationRespond, { transcript }),
   chooseDirectory: () => ipcRenderer.invoke(IPC.chooseDirectory),

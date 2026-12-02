@@ -15,8 +15,14 @@ export class SettingsStore {
   constructor(
     private readonly filePath: string,
     defaultWorkspaceRoots: string[] = [],
+    private readonly legacyWorkspaceRoots: string[] = [],
   ) {
-    this.settings = { speechEnabled: true, projects: [], workspaceRoots: defaultWorkspaceRoots }
+    this.settings = {
+      speechEnabled: true,
+      projects: [],
+      workspaceRoots: defaultWorkspaceRoots,
+      onboardingComplete: false,
+    }
   }
 
   async load(): Promise<AppSettings> {
@@ -24,7 +30,21 @@ export class SettingsStore {
       const stored: unknown = JSON.parse(await readFile(this.filePath, 'utf8'))
       if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
         const parsed = settingsSchema.safeParse({ ...this.settings, ...stored })
-        if (parsed.success) this.settings = parsed.data
+        if (parsed.success) {
+          this.settings = parsed.data
+          // Existing installs predate onboarding; do not interrupt them on upgrade.
+          if (!Object.prototype.hasOwnProperty.call(stored, 'onboardingComplete')) {
+            this.settings.onboardingComplete = true
+          }
+          // Preserve the previous machine's defaults when upgrading, without
+          // imposing those folder names on fresh installs.
+          if (
+            !Object.prototype.hasOwnProperty.call(stored, 'workspaceRoots') &&
+            this.legacyWorkspaceRoots.length > 0
+          ) {
+            this.settings.workspaceRoots = [...this.legacyWorkspaceRoots]
+          }
+        }
       }
     } catch {
       // Missing or invalid settings fall back to safe defaults without blocking startup.

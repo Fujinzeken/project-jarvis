@@ -52,15 +52,21 @@ fnm exec --using=24.15.0 cmd /c "node node_modules\electron\install.js"
 - **Pause/Resume, Stop, and Replay:** control spoken output.
 - Recording automatically finishes after 60 seconds.
 
+### First-run onboarding
+
+A new install opens a three-step setup instead of dropping straight into the main screen:
+
+1. **Welcome** — how hold-to-talk works, what is recorded, and how to cancel.
+2. **Folders** — approve at least one workspace root for project and file search.
+3. **Providers** — review speech status, optionally save an OpenAI key, and choose whether responses are spoken.
+
+Existing installs are not interrupted on upgrade. Use **Settings → Run setup again** to reopen the setup flow.
+
 ### Workspace roots and projects
 
-Open **Settings → Workspace roots** to approve folders Jarvis may search. On this machine the defaults include:
+Open **Settings → Workspace roots** to approve folders Jarvis may search. New installs default to the OS-known Desktop, Documents and Downloads folders rather than user-specific names like `Work` or `projects`. Existing settings are preserved.
 
-- `Desktop\Work`
-- `Desktop\projects`
-- `Desktop\mobile`
-
-Each root is treated as a container whose direct child folders are projects. Add a deeper parent as another root when needed. Jarvis discovers those folders by spoken name. For example, with no pinned project:
+Existing installs that predate explicit workspace roots keep the previous `Desktop\Work`, `Desktop\projects` and `Desktop\mobile` folders when those folders exist. Each root is treated as a container whose direct child folders are projects. Add a deeper parent as another root when needed. Jarvis discovers those folders by spoken name. For example, with no pinned project:
 
 - “Open text to audio in VS Code.”
 - “Open a terminal in text to audio.”
@@ -95,7 +101,18 @@ Within approved workspace roots:
 
 Jarvis searches file and folder names with fuzzy token matching, shows a selection card when multiple paths match, and never guesses. The selected path is revalidated in the main process against the approved roots, symlink escapes and executable/script extensions are rejected, then the file or folder is opened through Windows. Default roots for new installs are the OS desktop, documents and downloads folders—not hardcoded user-specific project directories.
 
-Workspace roots remain user-controlled in Settings. First-run onboarding and indexed OS-wide search are still planned.
+Workspace roots remain user-controlled in Settings and in first-run onboarding. Indexed OS-wide search is still planned.
+
+### Structured tool layer
+
+Jarvis now exposes typed tools to the model instead of asking it to emit a bespoke JSON plan:
+
+- Each tool has a name, description, argument schema, risk level, platform list, executor and summary.
+- The model returns structured function calls, never code or shell commands.
+- The main process validates the proposed call, resolves names to real projects/apps, rechecks URLs and paths, and applies policy before execution.
+- Messaging, explicit coding-agent prompts and arbitrary path opening are intentionally **not** available for autonomous model selection. They require a complete explicit command or a prior validated file search.
+
+A bounded follow-up loop can continue a request that contains conjunctions such as “and then”, “also” or “and open…”. It feeds each completed step and its result back to the planner, allows at most three steps, rejects duplicate or hidden tools, and stops on the first failure. Each step still passes through the same validation and policy boundary.
 
 ### OpenCode coding-agent bridge
 
@@ -176,7 +193,7 @@ npm test
 npm run build
 ```
 
-Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode prompt/read commands, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, structured tool definitions and hidden-tool rejection, tool-call parsing, bounded follow-up history, onboarding migration, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode prompt/read commands, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries, and [TODO.md](./TODO.md) for the roadmap and remaining MVP gaps.
 
@@ -188,7 +205,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and securit
 - Recognition quality and audible speaker quality still need a human daily-use test.
 - No production installer/auto-updater is configured. Packaging must include both files under `resources/windows/`.
 - macOS hold-Command support would need a separate native adapter.
+- The tool loop is deliberately limited to three low-risk steps and only continues on explicit conjunction wording. High-risk messaging and coding-agent sends remain outside autonomous selection.
+- General file opening by model-selected path is refused; paths must come from the deterministic file search or an explicit user command.
 
 ## Next smallest step
 
-Add a safe message-draft handoff: dictate text, show the exact draft, and place it on the clipboard or insert it only after explicit confirmation. Sending messages should require a dedicated Slack/email integration with recipient preview and a final user approval. Arbitrary terminal commands and shell execution remain separate higher-risk capabilities.
+Move the coding-agent work onto local CLI/server APIs where available, starting with OpenCode project/session targeting. Keep UI Automation as the fallback, then add Claude Code and Cline adapters, short-term task context, and SQLite-backed memory. Arbitrary terminal commands and shell execution remain separate higher-risk capabilities.

@@ -4,7 +4,6 @@ import {
   ActionRegistry,
   ActionService,
   normalizeHttpUrl,
-  OpenAiIntentPlanner,
   parseCodingAgentCommand,
   parseExplicitTelegramMessage,
   parseFileCommand,
@@ -25,6 +24,28 @@ const PROJECT: ProjectConfig = {
   name: 'AudioNarrator',
   path: 'C:\\dev\\AudioNarrator',
   editor: 'vscode',
+}
+
+function toolCall(name: string, args: Record<string, unknown>): Response {
+  return new Response(
+    JSON.stringify({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              {
+                id: 'call_1',
+                type: 'function',
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+    { status: 200 },
+  )
 }
 
 function desktop(overrides: Partial<DesktopAdapter> = {}): DesktopAdapter {
@@ -118,27 +139,11 @@ describe('spoken URL planning', () => {
   })
 })
 
-describe('LLM intent planning', () => {
-  it('uses a strict model call for natural URL phrasing the local parser does not recognize', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  kind: 'open_url',
-                  url: 'http://localhost:3000/',
-                  projectName: '',
-                  message: '',
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
-    )
+describe('LLM tool planning', () => {
+  it('uses structured tool calls for natural URL phrasing the local parser does not recognize', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(toolCall('open_url', { url: 'localhost:3000' }))
     const service = new ActionService(desktop(), () => 'sk-test-key-long-enough', () => [], fetchImpl)
 
     await expect(service.plan('Open my local dev server on port 3000')).resolves.toMatchObject({
@@ -152,35 +157,13 @@ describe('LLM intent planning', () => {
     expect(body).toMatchObject({
       model: 'gpt-6-luna',
       reasoning_effort: 'none',
-      response_format: { type: 'json_schema' },
+      tool_choice: 'auto',
+      parallel_tool_calls: false,
     })
-  })
-
-  it('still validates a model-proposed URL against the same safety rules', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  kind: 'open_url',
-                  url: 'javascript:alert(1)',
-                  projectName: '',
-                  message: '',
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
+    expect(body.tools.map((tool: { function: { name: string } }) => tool.function.name)).toContain(
+      'open_url',
     )
-    const planner = new OpenAiIntentPlanner('sk-test-key-long-enough', fetchImpl)
-
-    await expect(planner.plan('Open my dashboard')).resolves.toMatchObject({
-      kind: 'unsupported',
-    })
+    expect(body.response_format).toBeUndefined()
   })
 
   it('falls back to the local planner when the LLM is unavailable', async () => {
@@ -205,6 +188,68 @@ describe('LLM intent planning', () => {
 
     await expect(service.plan('Open something vague')).resolves.toMatchObject({ kind: 'unsupported' })
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+describe('bounded tool follow-up', () => {
+  const firstStep = {
+    action: { type: 'open_project' as const, projectName: 'AudioNarrator' },
+    result: { ok: true as const, message: 'Opened AudioNarrator in VS Code.' },
+  }
+
+  it('proposes one more low-risk tool using the prior result', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(toolCall('open_terminal', { project_name: 'AudioNarrator' }))
+    const service = new ActionService(desktop(), () => 'sk-key', () => [PROJECT], fetchImpl)
+
+    await expect(
+      service.followUp('Open AudioNarrator and then a terminal', [firstStep]),
+    ).resolves.toMatchObject({
+      action: { type: 'open_terminal', projectName: 'AudioNarrator' },
+    })
+
+    const body = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))
+    expect(body.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'tool',
+          content: expect.stringContaining('Opened AudioNarrator in VS Code.'),
+        }),
+      ]),
+    )
+  })
+
+  it('does not spend a model call on a single-step request', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const service = new ActionService(desktop(), () => 'sk-key', () => [PROJECT], fetchImpl)
+
+    await expect(service.followUp('Open AudioNarrator', [firstStep])).resolves.toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('stops at the three-step bound and rejects hidden tools', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const service = new ActionService(desktop(), () => 'sk-key', () => [PROJECT], fetchImpl)
+    const steps = [firstStep, firstStep, firstStep]
+
+    await expect(
+      service.followUp('Open AudioNarrator and then a terminal', steps),
+    ).resolves.toBeNull()
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    const hiddenFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(toolCall('send_message', { platform: 'telegram', recipient: 'A', message: 'B' }))
+    const hiddenService = new ActionService(
+      desktop(),
+      () => 'sk-key',
+      () => [PROJECT],
+      hiddenFetch,
+    )
+    await expect(
+      hiddenService.followUp('Open AudioNarrator and then message A', [firstStep]),
+    ).resolves.toBeNull()
   })
 })
 
@@ -831,25 +876,9 @@ describe('configured project planning and execution', () => {
   })
 
   it('uses the LLM to map natural project phrasing to a configured alias', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  kind: 'open_terminal',
-                  url: '',
-                  projectName: 'AudioNarrator',
-                  message: '',
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
-    )
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(toolCall('open_terminal', { project_name: 'AudioNarrator' }))
     const service = new ActionService(desktop(), () => 'sk-key', () => projects, fetchImpl)
 
     await expect(service.plan('Start a shell in my narrator app')).resolves.toMatchObject({

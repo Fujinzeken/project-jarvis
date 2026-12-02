@@ -296,6 +296,211 @@ function SettingsPanel() {
           <code>{provider?.model ?? 'Checking system speech…'}</code>
           <p>{provider?.message ?? 'Loading provider settings…'}</p>
         </div>
+
+        <button
+          className="text-button setup-again-button"
+          disabled={saving}
+          onClick={() => void update({ onboardingComplete: false })}
+        >
+          Run setup again
+        </button>
+      </div>
+    </section>
+  )
+}
+
+function OnboardingPanel() {
+  const settings = useAssistantStore((state) => state.settings)
+  const provider = useAssistantStore((state) => state.provider)
+  const apiKey = useAssistantStore((state) => state.apiKey)
+  const apiKeySaving = useAssistantStore((state) => state.apiKeySaving)
+  const saving = useAssistantStore((state) => state.settingsSaving)
+  const error = useAssistantStore((state) => state.settingsError)
+  const update = useAssistantStore((state) => state.updateSettings)
+  const chooseDirectory = useAssistantStore((state) => state.chooseDirectory)
+  const saveApiKey = useAssistantStore((state) => state.saveApiKey)
+  const [step, setStep] = useState(0)
+  const [apiKeyDraft, setApiKeyDraft] = useState('')
+
+  const addRoot = async () => {
+    const selected = await chooseDirectory()
+    if (selected && !settings.workspaceRoots.includes(selected)) {
+      await update({ workspaceRoots: [...settings.workspaceRoots, selected] })
+    }
+  }
+
+  const removeRoot = async (root: string) => {
+    await update({ workspaceRoots: settings.workspaceRoots.filter((entry) => entry !== root) })
+  }
+
+  const applyApiKey = async () => {
+    if (await saveApiKey(apiKeyDraft.trim())) setApiKeyDraft('')
+  }
+
+  return (
+    <section
+      className="settings-panel onboarding-panel"
+      aria-label="Welcome to Jarvis"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="settings-header">
+        <div>
+          <span className="eyebrow">FIRST RUN</span>
+          <h2>Welcome to Jarvis</h2>
+        </div>
+        <span className="onboarding-step">{step + 1} / 3</span>
+      </div>
+
+      <div className="settings-body">
+        {error && <div className="inline-error" role="alert">{error}</div>}
+
+        {step === 0 && (
+          <>
+            <div className="onboarding-hero">
+              <div className="brand-mark">J</div>
+              <p>Your voice-first desktop assistant. Hold a key, speak naturally, and Jarvis acts or answers.</p>
+            </div>
+            <div className="setting-block">
+              <label>How it works</label>
+              <ul className="onboarding-list">
+                <li><strong>Hold either Ctrl key</strong> for a moment, speak, then release.</li>
+                <li>Jarvis transcribes that one request and discards the audio.</li>
+                <li>Press <kbd>Esc</kbd> to cancel listening, planning or speaking.</li>
+                <li>Keyboard and mouse stay available for everything else.</li>
+              </ul>
+            </div>
+            <div className="onboarding-note">
+              Nothing is recorded in the background. A request only starts while you hold the key or press the microphone button.
+            </div>
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            <div className="setting-block">
+              <label>Where may Jarvis look?</label>
+              <p>Choose the folders that contain your projects and documents. Jarvis searches only these approved roots—never the whole disk.</p>
+
+              {settings.workspaceRoots.length > 0 ? (
+                <div className="project-list">
+                  {settings.workspaceRoots.map((root) => (
+                    <div className="project-item" key={root}>
+                      <div className="project-item-main">
+                        <code>{root}</code>
+                      </div>
+                      <button
+                        className="text-button"
+                        disabled={saving}
+                        onClick={() => void removeRoot(root)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="onboarding-note warning">
+                  Add at least one folder so Jarvis can find projects and files.
+                </div>
+              )}
+
+              <button className="small-button root-add-button" disabled={saving} onClick={() => void addRoot()}>
+                Add a folder
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            <div className="setting-block">
+              <label>Speech and planning</label>
+              <p>Cloud speech is optional. Without a key, Jarvis uses the Windows speech recognizer and local command parsing.</p>
+              <div className="provider-card">
+                <div className="provider-card-heading">
+                  <span className={`status-dot ${provider?.configured ? 'ready' : 'warning'}`} />
+                  <strong>{provider?.label ?? 'Windows system speech'}</strong>
+                </div>
+                <code>{provider?.model ?? 'Checking system speech…'}</code>
+                <p>{provider?.message ?? 'Loading provider settings…'}</p>
+              </div>
+            </div>
+
+            <div className="setting-block">
+              <label htmlFor="onboarding-api-key">OpenAI API key (optional)</label>
+              <p>Adds higher-accuracy transcription, natural-language tool planning and web summaries. Encrypted locally with Windows DPAPI.</p>
+              {apiKey?.configured ? (
+                <div className="api-key-active">
+                  <span><span className="status-dot ready" /> Key saved securely</span>
+                </div>
+              ) : (
+                <div className="shortcut-editor">
+                  <input
+                    id="onboarding-api-key"
+                    type="password"
+                    value={apiKeyDraft}
+                    onChange={(event) => setApiKeyDraft(event.target.value)}
+                    placeholder="sk-…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={!apiKey?.secureStorageAvailable || apiKeySaving}
+                  />
+                  <button
+                    className="small-button"
+                    disabled={!apiKey?.secureStorageAvailable || apiKeySaving || apiKeyDraft.trim().length < 20}
+                    onClick={() => void applyApiKey()}
+                  >
+                    {apiKeySaving ? 'Saving…' : 'Save key'}
+                  </button>
+                </div>
+              )}
+              <span className="field-help">
+                {apiKey?.message ?? 'You can add or remove the key later in Settings.'}
+              </span>
+            </div>
+
+            <div className="setting-row">
+              <div>
+                <label htmlFor="onboarding-speech">Spoken responses</label>
+                <p>Read answers aloud with the installed Windows voice.</p>
+              </div>
+              <button
+                id="onboarding-speech"
+                className={`switch ${settings.speechEnabled ? 'on' : ''}`}
+                role="switch"
+                aria-checked={settings.speechEnabled}
+                disabled={saving}
+                onClick={() => void update({ speechEnabled: !settings.speechEnabled })}
+              >
+                <span />
+              </button>
+            </div>
+          </>
+        )}
+
+        <div className="onboarding-actions">
+          {step > 0 ? (
+            <button className="text-button" onClick={() => setStep(step - 1)}>Back</button>
+          ) : <span />}
+          {step < 2 ? (
+            <button
+              className="small-button onboarding-next"
+              disabled={saving || (step === 1 && settings.workspaceRoots.length === 0)}
+              onClick={() => setStep(step + 1)}
+            >
+              Continue
+            </button>
+          ) : (
+            <button
+              className="small-button onboarding-next"
+              disabled={saving}
+              onClick={() => void update({ onboardingComplete: true })}
+            >
+              {saving ? 'Saving…' : 'Finish setup'}
+            </button>
+          )}
+        </div>
       </div>
     </section>
   )
@@ -315,6 +520,7 @@ export function App() {
   const provider = useAssistantStore((state) => state.provider)
   const hotkey = useAssistantStore((state) => state.hotkey)
   const settings = useAssistantStore((state) => state.settings)
+  const bootstrapped = useAssistantStore((state) => state.bootstrapped)
   const startListening = useAssistantStore((state) => state.startListening)
   const finishListening = useAssistantStore((state) => state.finishListening)
   const cancel = useAssistantStore((state) => state.cancel)
@@ -337,6 +543,7 @@ export function App() {
       const state = assistantStore.getState()
       if (state.status === 'listening' || state.status === 'transcribing') state.cancel()
       else if (state.settingsOpen) state.setSettingsOpen(false)
+      else if (!state.settings.onboardingComplete) return
       else if (state.status !== 'idle') state.cancel()
     }
     window.addEventListener('keydown', onKeyDown)
@@ -547,6 +754,7 @@ export function App() {
       </footer>
 
       {settingsOpen && <SettingsPanel />}
+      {bootstrapped && !settings.onboardingComplete && <OnboardingPanel />}
     </main>
   )
 }

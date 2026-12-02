@@ -1,7 +1,9 @@
 import { createStore } from 'zustand/vanilla'
 
 import type {
+  ActionExecutionResult,
   ActionProposal,
+  ActionStep,
   AssistantAction,
   ClarificationActionType,
   ClarificationCandidate,
@@ -138,6 +140,7 @@ export interface AssistantStoreState {
   settingsSaving: boolean
   settingsError: string | null
   settings: AppSettings
+  bootstrapped: boolean
   provider: ProviderStatus | null
   hotkey: HotkeyStatus | null
   apiKey: ApiKeyStatus | null
@@ -192,7 +195,7 @@ export function createAssistantStore(services: AssistantServices) {
     const runProposal = async (
       proposal: ActionProposal,
       activeOperation: number,
-    ): Promise<string | null> => {
+    ): Promise<ActionExecutionResult | null> => {
       set({ status: 'executing', lastAction: { ...proposal, status: 'executing' } })
       const execution = await services.actions.execute(proposal.action)
       if (operation !== activeOperation) return null
@@ -202,7 +205,35 @@ export function createAssistantStore(services: AssistantServices) {
         return null
       }
       set({ lastAction: { ...proposal, status: 'completed', message: execution.message } })
-      return execution.message
+      return execution
+    }
+
+    const runActionChain = async (
+      firstProposal: ActionProposal,
+      transcript: string,
+      activeOperation: number,
+    ): Promise<string | null> => {
+      const steps: ActionStep[] = []
+      let proposal = firstProposal
+
+      for (let index = 0; index < 3; index += 1) {
+        const execution = await runProposal(proposal, activeOperation)
+        if (!execution) return null
+        steps.push({ action: proposal.action, result: execution })
+        if (index === 2) break
+
+        let next: ActionProposal | null = null
+        try {
+          next = await services.actions.followUp(transcript, [...steps])
+        } catch {
+          next = null
+        }
+        if (operation !== activeOperation) return null
+        if (!next) break
+        proposal = next
+      }
+
+      return steps.map((step) => step.result.message).join(' ')
     }
 
     return {
@@ -217,7 +248,13 @@ export function createAssistantStore(services: AssistantServices) {
       settingsOpen: false,
       settingsSaving: false,
       settingsError: null,
-      settings: { speechEnabled: true, projects: [], workspaceRoots: [] },
+      settings: {
+        speechEnabled: true,
+        projects: [],
+        workspaceRoots: [],
+        onboardingComplete: false,
+      },
+      bootstrapped: false,
       provider: null,
       hotkey: null,
       apiKey: null,
@@ -231,6 +268,7 @@ export function createAssistantStore(services: AssistantServices) {
             provider: bootstrap.provider,
             hotkey: bootstrap.hotkey,
             apiKey: bootstrap.apiKey,
+            bootstrapped: true,
             settingsError: bootstrap.hotkey.registered ? null : bootstrap.hotkey.message,
           })
         } catch (error) {
@@ -362,8 +400,8 @@ export function createAssistantStore(services: AssistantServices) {
                 activeOperation,
               )
               if (!result) return
-              set({ response: result, error: null, notice: null })
-              if (get().settings.speechEnabled) await speakResponse(result, activeOperation)
+              set({ response: result.message, error: null, notice: null })
+              if (get().settings.speechEnabled) await speakResponse(result.message, activeOperation)
               else set({ status: 'idle' })
               return
             }
@@ -375,7 +413,7 @@ export function createAssistantStore(services: AssistantServices) {
 
           let response: string
           if (plan.kind === 'action') {
-            const result = await runProposal(plan.proposal, activeOperation)
+            const result = await runActionChain(plan.proposal, transcript, activeOperation)
             if (!result) return
             response = result
           } else if (plan.kind === 'clarification') {
@@ -462,8 +500,8 @@ export function createAssistantStore(services: AssistantServices) {
           activeOperation,
         )
         if (!result) return
-        set({ response: result })
-        if (get().settings.speechEnabled) await speakResponse(result, activeOperation)
+        set({ response: result.message })
+        if (get().settings.speechEnabled) await speakResponse(result.message, activeOperation)
         else set({ status: 'idle' })
       },
 

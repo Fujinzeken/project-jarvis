@@ -42,7 +42,19 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 ### Portable local file tools
 
-`FileResolver` indexes files/folders beneath user-approved workspace roots, skipping dependency/build folders and symlinks. Search uses compact-name and token matching, returns canonical-path candidates through the standard clarification UI, and never silently chooses between ambiguous paths. Before opening, the main process resolves real paths, verifies they remain inside approved roots, rejects executable/script extensions, and opens only regular files or directories. New installs use Electron's OS-known desktop/documents/downloads paths rather than user-specific folder names. Onboarding and OS-index integration are still future work.
+`FileResolver` indexes files/folders beneath user-approved workspace roots, skipping dependency/build folders and symlinks. Search uses compact-name and token matching, returns canonical-path candidates through the standard clarification UI, and never silently chooses between ambiguous paths. Before opening, the main process resolves real paths, verifies they remain inside approved roots, rejects executable/script extensions, and opens only regular files or directories. New installs use Electron's OS-known desktop/documents/downloads paths rather than user-specific folder names. OS-index integration is still future work.
+
+### Typed tool layer and bounded loop
+
+`ToolRegistry` is the single capability catalog. A tool definition carries its model-facing name/description/JSON schema, risk tier, platform list, executor proposal builder and spoken summary. `OpenAiToolPlanner` sends those definitions to `gpt-6-luna` and accepts at most one structured function call per turn. The model never receives code execution, shell access or arbitrary file APIs.
+
+Only low-risk, fully resolvable tools are exposed for autonomous selection: URL opening, project/terminal opening, app launch/focus, web research and reading the active OpenCode response. Messaging, explicit coding-agent prompts and generic path opening are registered but hidden from the planner; they require a complete explicit user command or a prior validated file-search result.
+
+After an action completes, a bounded follow-up may run when the transcript contains conjunction wording such as “and then”, “also” or “and open…”. The planner receives the original request plus synthetic assistant/tool-call messages containing each completed step and its result. The loop allows at most three steps, rejects duplicate and hidden tools, revalidates every proposal, and stops on the first failure. This is intentionally narrower than an unrestricted autonomous agent.
+
+### First-run onboarding
+
+`SettingsStore` adds `onboardingComplete`. A missing settings file starts incomplete and shows the setup flow; an existing settings file without the flag is treated as already onboarded so upgrades are not interrupted. Existing installs that also lack `workspaceRoots` migrate to the previous `Desktop\Work`, `Desktop\projects` and `Desktop\mobile` folders when present, while fresh installs receive OS-known folders. The renderer shows three steps: hold-to-talk/privacy, approved workspace roots (at least one), and speech/provider configuration. **Settings → Run setup again** clears the flag. Workspace roots are revalidated in the main process exactly as before.
 
 ### OpenCode coding-agent bridge
 
@@ -64,7 +76,7 @@ Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`
 
 1. A local rule-based planner recognizes explicit open/visit/go-to commands, spoken URL punctuation (`dot`, `slash`, `colon`, ports), URL-shaped targets, pinned project aliases, and folders discovered under workspace roots.
 2. A filesystem resolver indexes direct project folders inside each approved workspace root (adding a nested parent as a root covers deeper layouts), skips dependency/build folders, and matches exact compact folder names. Duplicate names produce a clarification list rather than a guess. If no exact match exists, up to four similar folder names are offered. Candidates carry stable path-derived UUIDs; the follow-up selection resolves that ID against the current indexed roots.
-3. If the local parser cannot resolve an action-like request and an API key exists, `gpt-6-luna` produces a strict JSON-schema proposal. The model cannot execute anything and receives only relevant project names.
+3. If the local parser cannot resolve an action-like request and an API key exists, `gpt-6-luna` chooses one structured tool call from `ToolRegistry`. The model cannot execute anything and receives only the exposed tool definitions plus relevant project names. Hidden tools are rejected even if the model names them.
 4. URL targets are normalized to HTTP(S); local hostnames default to HTTP, public domains to HTTPS.
 5. The renderer sends a typed action proposal to the main process. Clarifications remain renderer state and become an action only after an explicit candidate choice.
 6. The main process reparses it with a strict discriminated-union schema.
@@ -92,8 +104,10 @@ Hold Ctrl / visible button
   -> configured provider: OpenAI gpt-transcribe, or Windows MemoryStream recognition
   -> transcript in UI
   -> local typed action planner
+  -> optional structured tool call from the registered schema
   -> main-process schema + registry + policy
   -> validated low-risk executor or unsupported response
+  -> optional bounded follow-up using prior step results
   -> optional Windows SAPI speech helper
 ```
 
@@ -107,7 +121,7 @@ Hold Ctrl / visible button
 - Audio is capped at 60 seconds and 12 MiB. Raw audio and transcripts are not logged or persisted by the app.
 - Navigation and new windows are denied; microphone permission is limited to the app's own renderer.
 - Settings updates are serialized. API keys exist only in memory and as DPAPI ciphertext; they are never returned to the renderer or written to logs.
-- There is no generated code or shell execution. The action surface is limited to typed, policy-checked URL, workspace-discovered project, and terminal-directory operations.
+- There is no generated code or shell execution. The action surface is limited to typed, policy-checked desktop tools. High-impact tools stay out of model selection; the bounded loop can only continue with the same validated low-risk surface.
 
 ## Verification results and limits
 

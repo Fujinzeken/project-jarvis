@@ -15,7 +15,12 @@ import {
 } from 'electron'
 import { z } from 'zod'
 
-import { assistantActionSchema, type ActionExecutionResult, type ActionPlan } from '../shared/actions'
+import {
+  assistantActionSchema,
+  type ActionExecutionResult,
+  type ActionPlan,
+  type ActionProposal,
+} from '../shared/actions'
 import {
   apiKeySchema,
   IPC,
@@ -60,6 +65,14 @@ const speechControlSchema = z.object({
 })
 const actionPlanSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 const actionExecuteSchema = z.object({ action: assistantActionSchema })
+const actionStepSchema = z.object({
+  action: assistantActionSchema,
+  result: z.object({ ok: z.boolean(), message: z.string().max(10_000) }).strict(),
+})
+const actionFollowUpSchema = z.object({
+  transcript: z.string().trim().min(1).max(10_000),
+  steps: z.array(actionStepSchema).max(3),
+})
 const conversationSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 let mainWindow: BrowserWindow | null = null
 
@@ -280,6 +293,16 @@ function registerIpc(
   })
 
   ipcMain.handle(
+    IPC.followUpAction,
+    async (event, input: unknown): Promise<ActionProposal | null> => {
+      assertTrustedSender(event)
+      const parsed = actionFollowUpSchema.safeParse(input)
+      if (!parsed.success) return null
+      return actions.followUp(parsed.data.transcript, parsed.data.steps)
+    },
+  )
+
+  ipcMain.handle(
     IPC.conversationRespond,
     async (event, input: unknown): Promise<ConversationResult> => {
       assertTrustedSender(event)
@@ -351,8 +374,9 @@ app.on('second-instance', () => {
 
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
+  const desktopPath = app.getPath('desktop')
   const defaultWorkspaceRoots = [
-    app.getPath('desktop'),
+    desktopPath,
     app.getPath('documents'),
     app.getPath('downloads'),
   ]
@@ -360,9 +384,18 @@ if (app.requestSingleInstanceLock()) {
       return existsSync(path) && all.findIndex((item) => item.toLowerCase() === path.toLowerCase()) === index
     })
     .slice(0, 10)
+  const legacyWorkspaceRoots = [
+    join(desktopPath, 'Work'),
+    join(desktopPath, 'work'),
+    join(desktopPath, 'projects'),
+    join(desktopPath, 'mobile'),
+  ].filter((path, index, all) => {
+    return existsSync(path) && all.findIndex((item) => item.toLowerCase() === path.toLowerCase()) === index
+  })
   const settings = new SettingsStore(
     join(app.getPath('userData'), 'settings.json'),
     defaultWorkspaceRoots,
+    legacyWorkspaceRoots,
   )
   const contacts = new ContactStore(join(app.getPath('userData'), 'contacts.json'))
   const credentials = new CredentialStore(join(app.getPath('userData'), 'credentials.json'), safeStorage)

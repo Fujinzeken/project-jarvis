@@ -1,6 +1,8 @@
 import type {
   ActionExecutionResult,
   ActionPlan,
+  ActionProposal,
+  ActionStep,
   AssistantAction,
 } from '../../../shared/actions'
 import type {
@@ -70,6 +72,7 @@ export interface CredentialsService {
 export interface ActionService {
   plan(transcript: string): Promise<ActionPlan>
   execute(action: AssistantAction): Promise<ActionExecutionResult>
+  followUp(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null>
 }
 
 export interface ConversationService {

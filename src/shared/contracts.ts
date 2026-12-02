@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
-import type { ActionExecutionResult, ActionPlan, AssistantAction } from './actions'
+import type {
+  ActionExecutionResult,
+  ActionPlan,
+  ActionProposal,
+  ActionStep,
+  AssistantAction,
+} from './actions'
 import { projectSchema } from './projects'
 
 export const MAX_RECORDING_MS = 60_000
@@ -12,6 +18,7 @@ export const settingsSchema = z.object({
   speechEnabled: z.boolean(),
   projects: z.array(projectSchema).max(20),
   workspaceRoots: z.array(z.string().trim().min(3).max(500)).max(10),
+  onboardingComplete: z.boolean(),
 })
 
 export const settingsPatchSchema = settingsSchema
@@ -109,6 +116,7 @@ export interface JarvisApi {
   controlSpeech(requestId: string, action: SpeechControlAction): Promise<boolean>
   planAction(transcript: string): Promise<ActionPlan>
   executeAction(action: AssistantAction): Promise<ActionExecutionResult>
+  followUpAction(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null>
   respondToConversation(transcript: string): Promise<ConversationResult>
   chooseDirectory(): Promise<string | null>
   onGlobalHold(callback: (phase: GlobalHoldPhase) => void): () => void

@@ -86,10 +86,11 @@ Legend:
 - [x] Portable file search/resolution within approved roots
 - [x] Playwright browser extraction using installed Chrome/Edge
 - [x] Swappable search-provider interface
-- [ ] General `ToolRegistry` with structured LLM tool calls and a bounded multi-step loop
+- [x] General `ToolRegistry` with structured LLM tool calls and a bounded multi-step loop
+- [x] First-run onboarding for workspace roots and speech/provider setup
 - [ ] Additional search providers (Brave, Tavily, Exa, SearXNG)
 - [ ] Browser result navigation and page-reading tools beyond search summaries
-- [ ] First-run onboarding for workspace roots, providers and permissions
+- [ ] First-run OS permission checks and repair guidance
 - [ ] Local CLI/server API adapters for OpenCode and Claude Code
 - [ ] SQLite persistent memory with FTS and task summaries
 
@@ -105,10 +106,11 @@ Legend:
   - Remember the current task, latest research result, selected recipient and pending draft
   - Expire context automatically
   - Support references such as “send that,” “tell him,” and “read it again”
-- [ ] Typed multi-step workflow engine
-  - Predefined workflow templates only; no arbitrary LLM-generated chains
-  - Sequential steps, dependency outputs, cancellation, timeout and fail-closed behavior
-  - Visible per-step progress
+- [~] Typed multi-step workflow engine
+  - [x] Bounded low-risk tool loop with prior-step results, duplicate rejection and a three-step cap
+  - [ ] Predefined high-risk workflow templates with explicit approval
+  - [ ] Sequential steps, dependency outputs, cancellation, timeout and fail-closed behavior
+  - [ ] Visible per-step progress
 
 ## Next — coding-agent bridge (highest priority after conversation)
 
@@ -148,7 +150,7 @@ Legend:
 
 - [ ] Editable transcript and “retry request” before execution
 - [ ] Generic `type_text`/clipboard handoff with explicit target and preview
-- [ ] First-run workspace-root onboarding for new users
+- [x] First-run workspace-root onboarding for new users
 - [ ] OS search index integration for indexed machine-wide discovery
 - [ ] Validated file/folder opening outside workspace roots
 - [ ] Medium/high-risk confirmation UI with action-bound, expiring approval

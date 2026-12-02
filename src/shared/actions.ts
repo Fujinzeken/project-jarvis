@@ -125,3 +125,8 @@ export type ActionPlan =
 export type ActionExecutionResult =
   | { ok: true; message: string }
   | { ok: false; message: string }
+
+export interface ActionStep {
+  action: AssistantAction
+  result: ActionExecutionResult
+}

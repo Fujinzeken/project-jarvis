@@ -9,6 +9,7 @@ export const IPC = {
   controlSpeech: 'tts:control',
   planAction: 'actions:plan',
   executeAction: 'actions:execute',
+  followUpAction: 'actions:follow-up',
   conversationRespond: 'conversation:respond',
   chooseDirectory: 'projects:choose-directory',
   globalHold: 'voice:hold',
