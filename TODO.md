@@ -1,0 +1,152 @@
+# Project Jarvis — TODO and roadmap
+
+Updated: 2026-12-02
+
+Legend:
+
+- `[x]` implemented and verified
+- `[~]` partially implemented or needs real-world validation
+- `[ ]` not implemented
+
+## Original brief audit
+
+### Milestone 0 — Repository and platform assessment
+
+- [x] Inspected the empty repository and selected Electron over Tauri
+- [x] Documented Windows capabilities and limitations
+- [x] Defined provider and desktop-adapter boundaries
+- [x] Documented architecture and security constraints
+
+### Milestone 1 — Voice interaction loop
+
+- [x] Desktop app launches
+- [x] Global hold-Ctrl shortcut works
+- [x] Microphone capture and transcription
+- [x] Transcript, processing and error states
+- [x] Cancel recording/transcription
+- [x] System TTS with pause, stop and replay
+- [x] Real Windows STT/TTS fallbacks
+- [x] OpenAI transcription when configured
+
+### Milestone 2 — Safe desktop actions
+
+- [x] Typed action schema and structured planning
+- [x] Action registry and policy engine
+- [x] Open validated HTTP(S) URLs
+- [x] Open installed apps from Start Menu shortcuts
+- [x] Focus running app windows
+- [x] Open project folders in VS Code/Cursor/Windsurf
+- [x] Open terminal at a project directory without executing a command
+- [x] Visible action, result and failure states
+- [x] Ambiguity and failure tests
+- [x] Workspace-root project discovery and pinned projects
+- [x] Clarification selection for projects, apps and Telegram contacts
+- [~] Generic opening of arbitrary validated files/folders outside project roots
+- [~] Generic text insertion into the currently focused field
+- [ ] General confirmation state machine with pending-action expiry for medium/high-risk operations
+
+### Milestone 3 — Developer workflow polish
+
+- [~] Technical vocabulary transcription (provider prompt exists; no user-managed vocabulary)
+- [x] Configurable project aliases/workspace roots
+- [ ] Generic clipboard/text handoff to the active application
+- [~] Latency and error feedback improvements
+- [ ] Repeatable daily workflow test suite across foreground applications
+
+### Milestone 4 — External workflows
+
+- [x] Telegram Desktop integration through Windows UI Automation
+- [x] Explicit Telegram message sending
+- [x] Telegram contact search, ambiguity clarification and learned alias/platform memory
+- [x] Browser research: open Google, read result page, summarize and speak
+- [ ] Research → summary → Telegram draft workflow
+- [ ] Generic messaging adapter beyond Telegram
+
+### Original developer workflows
+
+- [x] Workflow 1: open a project in VS Code
+- [x] Workflow 2: open a terminal in a project without running a command
+- [ ] Workflow 3: dictate an idea into a coding agent (generic text handoff is missing)
+- [x] Workflow 4: display and speak a response with stop/replay
+
+### MVP acceptance criteria
+
+- [x] Push-to-talk implemented globally; needs broader foreground-app testing
+- [ ] Accurate transcription with an easy correction/retry path
+- [x] Open project, terminal and URL
+- [x] No arbitrary shell execution
+- [x] Speak response and stop immediately
+- [x] Clarification for known ambiguous project/app/contact actions
+- [x] Visible actionable errors and no false success claims
+- [x] Visible microphone state, user-initiated recording and cancellation
+
+## Now — highest priority
+
+- [ ] **Research → summary → Telegram draft workflow**
+  - Run the existing web research step
+  - Pass the generated summary into the message composer
+  - Resolve the recipient and platform
+  - Show the exact generated message before sending
+  - Send only after confirmation because the body was model-generated
+- [ ] Short-term task context
+  - Remember the current task, latest research result, selected recipient and pending draft
+  - Expire context automatically
+  - Support references such as “send that,” “tell him,” and “read it again”
+- [ ] Typed multi-step workflow engine
+  - Predefined workflow templates only; no arbitrary LLM-generated chains
+  - Sequential steps, dependency outputs, cancellation, timeout and fail-closed behavior
+  - Visible per-step progress
+
+## Next — coding-agent bridge
+
+- [ ] Define a `CodingAgentAdapter` interface:
+  - Open project and agent panel
+  - Focus the real composer
+  - Insert text safely
+  - Send only on explicit intent
+  - Read the latest response
+  - Select an option
+- [ ] OpenCode adapter
+- [ ] Claude Code inside VS Code adapter
+- [ ] Cline inside VS Code adapter
+- [ ] Read agent questions and options through accessibility
+- [ ] Add screenshot/vision fallback only where accessibility is insufficient
+- [ ] Discuss options conversationally, then submit the chosen option
+- [ ] Preserve coding-agent conversation context between voice turns
+
+## Conversation and tutoring mode
+
+- [ ] Classify non-command utterances as conversation instead of unsupported actions
+- [ ] Add short-term conversational memory
+- [ ] “Teach me about linked lists” with paced sections
+- [ ] Follow-ups: “go deeper,” “give an example,” “next,” “quiz me”
+- [ ] Stop/replay/continue controls for long explanations
+- [ ] Optional web research when current knowledge is insufficient
+
+## Original MVP gaps
+
+- [ ] Editable transcript and “retry request” before execution
+- [ ] Generic `type_text`/clipboard handoff with explicit target and preview
+- [ ] Validated file/folder opening outside workspace roots
+- [ ] Medium/high-risk confirmation UI with action-bound, expiring approval
+- [ ] User-managed technical vocabulary and project names
+- [ ] Cross-application daily-use reliability tests
+- [ ] Stronger proof that global hold works reliably over many foreground apps
+
+## Reliability and operations
+
+- [ ] Windows installer, app identity and signed executable
+- [ ] Tray mode, autostart and clean update path
+- [ ] Integration tests for Telegram, TTS, app launching and window focus
+- [ ] Recovery when an application changes its accessibility tree
+- [ ] Contact-memory management UI, export and reset
+- [ ] Research source citations and better page extraction
+- [ ] Action/task history that does not retain raw audio or sensitive transcripts by default
+
+## Cross-platform
+
+- [ ] Extract explicit platform interfaces from the Windows adapters
+- [ ] macOS adapters for hotkey, STT, TTS, apps, windows and terminals
+- [ ] Linux adapters for hotkey, STT, TTS, apps, windows and terminals
+- [ ] Platform-specific messaging automation feasibility review
+- [ ] Real testing on macOS and Linux before claiming support
