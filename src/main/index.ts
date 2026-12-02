@@ -29,10 +29,12 @@ import {
 } from '../shared/contracts'
 import { ActionService } from './actions'
 import { WindowsAppService } from './appService'
+import { ContactStore } from './contacts'
 import { CredentialStore } from './credentials'
 import { WindowsDesktopAdapter } from './desktopAdapter'
 import { HoldShortcutManager } from './holdShortcut'
 import { WorkspaceProjectResolver } from './projectResolver'
+import { WebResearchService } from './researchService'
 import { SettingsStore } from './settings'
 import { SystemTextToSpeechManager } from './systemTextToSpeech'
 import { TelegramMessageService } from './telegramService'
@@ -350,6 +352,7 @@ if (app.requestSingleInstanceLock()) {
     join(app.getPath('userData'), 'settings.json'),
     defaultWorkspaceRoots,
   )
+  const contacts = new ContactStore(join(app.getPath('userData'), 'contacts.json'))
   const credentials = new CredentialStore(join(app.getPath('userData'), 'credentials.json'), safeStorage)
   const sttProvider = createSpeechToTextProvider()
   const tts = new SystemTextToSpeechManager()
@@ -357,6 +360,7 @@ if (app.requestSingleInstanceLock()) {
   const projectResolver = new WorkspaceProjectResolver(() => settings.get().workspaceRoots)
   const apps = new WindowsAppService()
   const telegram = new TelegramMessageService()
+  const researcher = new WebResearchService(() => credentials.getApiKey())
   const actions = new ActionService(
     desktop,
     () => credentials.getApiKey(),
@@ -365,6 +369,11 @@ if (app.requestSingleInstanceLock()) {
     projectResolver,
     apps,
     telegram,
+    {
+      findPlatform: async (alias) => contacts.find(alias)[0]?.platform ?? null,
+      remember: (alias, platform, displayName) => contacts.remember(alias, platform, displayName),
+    },
+    researcher,
   )
   const hotkeys = new HoldShortcutManager(
     (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),
@@ -372,7 +381,13 @@ if (app.requestSingleInstanceLock()) {
   )
 
   app.setAccessibilitySupportEnabled(true)
-  await Promise.all([settings.load(), credentials.load(), sttProvider.initialize(), hotkeys.start()])
+  await Promise.all([
+    settings.load(),
+    contacts.load(),
+    credentials.load(),
+    sttProvider.initialize(),
+    hotkeys.start(),
+  ])
   sttProvider.setApiKey(credentials.getApiKey())
   registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions)
   createWindow()

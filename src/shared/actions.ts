@@ -53,6 +53,12 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       message: z.string().trim().min(1).max(2_000),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('research_web'),
+      query: z.string().trim().min(1).max(500),
+    })
+    .strict(),
 ])
 
 export type AssistantAction = z.infer<typeof assistantActionSchema>

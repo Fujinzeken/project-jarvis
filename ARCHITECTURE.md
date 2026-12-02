@@ -48,7 +48,7 @@ The app does not force a remote voice or call a TTS API. No TTS credential or us
 
 ### Desktop actions
 
-Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`, `focus_app`, and a narrowly scoped Telegram `send_message`. The flow remains defense-in-depth:
+Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`, `focus_app`, a narrowly scoped Telegram `send_message`, and low-risk `research_web`. The flow remains defense-in-depth:
 
 1. A local rule-based planner recognizes explicit open/visit/go-to commands, spoken URL punctuation (`dot`, `slash`, `colon`, ports), URL-shaped targets, pinned project aliases, and folders discovered under workspace roots.
 2. A filesystem resolver indexes direct project folders inside each approved workspace root (adding a nested parent as a root covers deeper layouts), skips dependency/build folders, and matches exact compact folder names. Duplicate names produce a clarification list rather than a guess. If no exact match exists, up to four similar folder names are offered. Candidates carry stable path-derived UUIDs; the follow-up selection resolves that ID against the current indexed roots.
@@ -60,10 +60,11 @@ Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`
 8. The main process resolves that name against pinned projects and indexed workspace roots, rechecks that the folder exists, and uses canonical data.
 9. Installed apps are indexed from user/system Start Menu `.lnk` files. Launching resolves an indexed shortcut, requires an `.exe` target, and can follow an auto-updater's versioned install family when the shortcut target is stale.
 10. Focus targets come from currently visible, titled Windows processes. The app uses `WScript.Shell.AppActivate` on the resolved process ID; no keystrokes are injected.
-11. Telegram messages use Windows UI Automation against the already-authenticated desktop app. The worker verifies an exact contact display name, checks the active chat title, refuses to overwrite an existing draft, inserts the exact message via the composer value pattern, and verifies the composer cleared after Enter. Any failed verification aborts without claiming success. Fully specified message commands are treated as authorization; missing fields ask for clarification. No Telegram credentials are stored.
-12. The policy engine allows registered low-risk actions and explicitly authorized Telegram sends; other high-risk actions are denied until confirmation exists.
-13. The desktop adapter calls `shell.openExternal` for URLs, a known installed editor executable for projects, Windows Terminal (or PowerShell) with a working directory for terminals, and the indexed app/window helpers for apps. No shell command execution occurs.
-14. The UI displays the action and reports failure without a success claim.
+11. Telegram messages use Windows UI Automation against the already-authenticated desktop app. The worker verifies an exact contact display name, checks the active chat title, refuses to overwrite an existing draft, inserts the exact message via the composer value pattern, and verifies the composer cleared after Enter. Any failed verification aborts without claiming success. Fully specified message commands are treated as authorization; missing fields ask for clarification. No Telegram credentials are stored. Successful sends update a local alias→platform→display-name contact memory stored outside the repository.
+12. Web research opens the requested Google query visibly, then loads the result page in a separate sandboxed, audio-muted, hidden BrowserWindow with no preload or Node access. Extracted text is capped and treated as untrusted data. `gpt-6-luna` produces only a spoken summary; page content cannot authorize an action. A failure returns an explicit unavailable/read-limitation response rather than a fabricated answer.
+13. The policy engine allows registered low-risk actions and explicitly authorized Telegram sends; other high-risk actions are denied until confirmation exists.
+14. The desktop adapter calls `shell.openExternal` for URLs, a known installed editor executable for projects, Windows Terminal (or PowerShell) with a working directory for terminals, and the indexed app/window helpers for apps. No shell command execution occurs.
+15. The UI displays the action and reports failure without a success claim.
 
 Credentials in URLs, whitespace, non-HTTP schemes, `file:`, `javascript:`, `data:`, ambiguous targets, malformed model output, unknown projects, missing folders, ambiguous folder names, unknown apps, and missing windows are rejected before the desktop adapter. LLM failure falls back to the local planner. Typing, message sending, arbitrary path opening outside approved roots, terminal commands, and shell commands remain future work behind stronger confirmation boundaries.
 

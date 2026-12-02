@@ -6,6 +6,7 @@ import {
   normalizeHttpUrl,
   OpenAiIntentPlanner,
   parseExplicitTelegramMessage,
+  parseResearchCommand,
   PolicyEngine,
   RuleBasedActionPlanner,
   type AppLauncher,
@@ -52,7 +53,7 @@ function apps(overrides: Partial<AppLauncher> = {}): AppLauncher {
 
 function messages(overrides: Partial<MessageSender> = {}): MessageSender {
   return {
-    send: vi.fn().mockResolvedValue(undefined),
+    send: vi.fn().mockResolvedValue({ recipient: 'Alex' }),
     ...overrides,
   }
 }
@@ -280,6 +281,49 @@ describe('action policy and execution', () => {
   })
 })
 
+describe('browser research', () => {
+  it('extracts a query and routes it to the researcher', async () => {
+    expect(parseResearchCommand('Search ninja on Google and read out its meaning.')).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'research_web', query: 'ninja' },
+        summary: 'Search Google for “ninja”',
+      },
+    })
+
+    const researcher = { research: vi.fn().mockResolvedValue('A ninja was a covert agent in Japan.') }
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      researcher,
+    )
+    await expect(
+      service.execute({ type: 'research_web', query: 'ninja' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'A ninja was a covert agent in Japan.',
+    })
+    expect(researcher.research).toHaveBeenCalledWith('ninja')
+  })
+
+  it('recognizes look-up and google phrasing', () => {
+    expect(parseResearchCommand('Look up the history of ninjas')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { query: 'the history of ninjas' } },
+    })
+    expect(parseResearchCommand('Google quantum computing')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { query: 'quantum computing' } },
+    })
+  })
+})
+
 describe('explicit Telegram messages', () => {
   it('parses a fully specified DM command', () => {
     expect(
@@ -353,6 +397,59 @@ describe('explicit Telegram messages', () => {
       message: 'Message sent to Alex on Telegram.',
     })
     expect(sender.send).toHaveBeenCalledWith('Alex', 'Hello from Jarvis.')
+  })
+
+  it('uses learned contact context for a missing platform and remembers the verified name', async () => {
+    const sender = messages()
+    const context = {
+      findPlatform: vi.fn().mockResolvedValue('telegram' as const),
+      remember: vi.fn().mockResolvedValue(undefined),
+    }
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      sender,
+      context,
+    )
+
+    await expect(service.plan('Tell Alex that I will call later.')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'send_message', platform: 'telegram', recipient: 'Alex' },
+      },
+    })
+    await service.execute({
+      type: 'send_message',
+      platform: 'telegram',
+      recipient: 'Alex',
+      message: 'I will call later.',
+    })
+    expect(context.findPlatform).toHaveBeenCalledWith('Alex')
+    expect(context.remember).toHaveBeenCalledWith('Alex', 'telegram', 'Alex')
+  })
+
+  it('asks which platform to use when there is no learned context', async () => {
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      messages(),
+      {
+        findPlatform: vi.fn().mockResolvedValue(null),
+        remember: vi.fn().mockResolvedValue(undefined),
+      },
+    )
+
+    await expect(service.plan('Tell Alex that I will call later.')).resolves.toMatchObject({
+      kind: 'unsupported',
+    })
   })
 })
 

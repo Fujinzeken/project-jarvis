@@ -483,6 +483,8 @@ export function App() {
                   <code>{lastAction.action.url}</code>
                 ) : lastAction.action.type === 'send_message' ? (
                   <code>{lastAction.action.recipient} · Telegram</code>
+                ) : lastAction.action.type === 'research_web' ? (
+                  <code>{lastAction.action.query}</code>
                 ) : 'projectName' in lastAction.action ? (
                   <code>{lastAction.action.projectName}</code>
                 ) : (

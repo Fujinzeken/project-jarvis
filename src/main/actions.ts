@@ -165,48 +165,108 @@ function cleanMessage(value: string): string {
   return value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
 }
 
-export function parseExplicitTelegramMessage(transcript: string): ActionPlan | null {
-  if (!MESSAGE_INTENT_PATTERN.test(transcript)) return null
-  const mentionsTelegram = /\btelegram\b/i.test(transcript)
-  if (!mentionsTelegram) {
-    return {
-      kind: 'unsupported',
-      message: 'Which app should I use to send that message? Telegram is available.',
-    }
-  }
+export interface ParsedMessageCommand {
+  recipient: string
+  message: string | null
+  platform: 'telegram' | null
+}
 
-  let text = transcript
+export function parseMessageCommand(transcript: string): ParsedMessageCommand | null {
+  if (!MESSAGE_INTENT_PATTERN.test(transcript)) return null
+  const platform = /\btelegram\b/i.test(transcript) ? 'telegram' : null
+
+  const text = transcript
     .trim()
     .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
     .replace(/^(?:(?:can|could|would)\s+you\s+)?(?:(?:open|launch)\s+telegram\s+(?:and\s+)?)?/i, '')
     .replace(/^(?:open|launch)\s+telegram\s+(?:and\s+)?/i, '')
 
-  const patterns = [
+  const completePatterns = [
     /^send\s+(?:a\s+)?message\s+to\s+(.+?)\s+(?:on\s+telegram\s+)?(?:saying|that)\s+(.+)$/i,
     /^send\s+(?:a\s+)?message\s+to\s+(.+?)\s*[:,]\s*(?:and\s+)?(?:tell\s+(?:him|her|them)\s+)?(.+)$/i,
     /^(?:dm|message|text)\s+(.+?)\s*[:,]\s*(?:and\s+)?(?:tell\s+(?:him|her|them)\s+)?(.+)$/i,
     /^(?:dm|message|text)\s+(.+?)\s+(?:on\s+telegram\s+)?(?:saying|that)\s+(.+)$/i,
     /^tell\s+(.+?)\s+on\s+telegram\s*[:,]?\s*(?:that\s+)?(.+)$/i,
+    /^tell\s+(\S+)\s+(?:that\s+)?(.+)$/i,
   ]
 
-  for (const pattern of patterns) {
+  for (const pattern of completePatterns) {
     const match = text.match(pattern)
     if (!match) continue
     const recipient = cleanRecipient(match[1])
     const message = cleanMessage(match[2])
-    if (!recipient || !message) continue
-    return {
-      kind: 'action',
-      proposal: {
-        action: { type: 'send_message', platform: 'telegram', recipient, message },
-        summary: `Send a Telegram message to ${recipient}`,
-      },
-    }
+    if (recipient && message) return { recipient, message, platform }
   }
 
+  const recipientOnlyPatterns = [
+    /^send\s+(?:a\s+)?message\s+to\s+(.+?)\s*(?:on\s+telegram)?$/i,
+    /^(?:dm|message|text)\s+(.+?)\s*(?:on\s+telegram)?$/i,
+    /^tell\s+(.+?)\s*(?:on\s+telegram)?$/i,
+  ]
+  for (const pattern of recipientOnlyPatterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const recipient = cleanRecipient(match[1])
+    if (recipient) return { recipient, message: null, platform }
+  }
+
+  return null
+}
+
+export function parseResearchCommand(transcript: string): ActionPlan | null {
+  const text = transcript
+    .trim()
+    .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
+    .replace(/^(?:(?:can|could|would)\s+you\s+)?/i, '')
+  const match = text.match(/^(?:search(?:\s+(?:for|up))?|look\s+up|google)\s+(.+)$/i)
+  if (!match) return null
+
+  const query = match[1]
+    .replace(/\s+on\s+(?:google|the\s+web)\b.*$/i, '')
+    .replace(/\s+in\s+google\b.*$/i, '')
+    .replace(/\s+and\s+(?:read|tell|explain|summari[sz]e)\b.*$/i, '')
+    .replace(/\s+(?:for\s+me|please)\s*$/i, '')
+    .replace(/[.?!]+$/, '')
+    .trim()
+
+  if (!query) {
+    return { kind: 'unsupported', message: 'What should I search for?' }
+  }
   return {
-    kind: 'unsupported',
-    message: 'I need both a recipient and the message body. Try “DM Alex on Telegram: …”.',
+    kind: 'action',
+    proposal: {
+      action: { type: 'research_web', query },
+      summary: `Search Google for “${query}”`,
+    },
+  }
+}
+
+export function parseExplicitTelegramMessage(transcript: string): ActionPlan | null {
+  const parsed = parseMessageCommand(transcript)
+  if (!parsed) return null
+  if (!parsed.message) {
+    return {
+      kind: 'unsupported',
+      message: `What should I send to ${parsed.recipient}?`,
+    }
+  }
+  if (parsed.platform !== 'telegram') {
+    return {
+      kind: 'unsupported',
+      message: 'Which app should I use to send that message? Telegram is available.',
+    }
+  }
+  return {
+    kind: 'action',
+    proposal: {
+      action: {
+        type: 'send_message',
+        platform: 'telegram',
+        recipient: parsed.recipient,
+        message: parsed.message,
+      },
+      summary: `Send a Telegram message to ${parsed.recipient}`,
+    },
   }
 }
 
@@ -465,6 +525,15 @@ export class ActionRegistry {
         validate: (input) => parseActionOfType(input, 'send_message'),
       },
     ],
+    [
+      'research_web',
+      {
+        type: 'research_web',
+        label: 'Research on the web',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'research_web'),
+      },
+    ],
   ])
 
   get(type: string): ActionDefinition | undefined {
@@ -514,7 +583,16 @@ export interface AppLauncher {
 }
 
 export interface MessageSender {
-  send(recipient: string, message: string): Promise<void>
+  send(recipient: string, message: string): Promise<{ recipient: string }>
+}
+
+export interface MessageContext {
+  findPlatform(alias: string): Promise<'telegram' | null>
+  remember(alias: string, platform: 'telegram', displayName: string): Promise<void>
+}
+
+export interface WebResearcher {
+  research(query: string): Promise<string>
 }
 
 export class ActionService {
@@ -530,11 +608,47 @@ export class ActionService {
     private readonly projectResolver?: ProjectResolver,
     private readonly appLauncher?: AppLauncher,
     private readonly messageSender?: MessageSender,
+    private readonly messageContext?: MessageContext,
+    private readonly webResearcher?: WebResearcher,
   ) {}
 
+  private async planMessageCommand(transcript: string): Promise<ActionPlan | null> {
+    const parsed = parseMessageCommand(transcript)
+    if (!parsed) return null
+    if (!parsed.message) {
+      return { kind: 'unsupported', message: `What should I send to ${parsed.recipient}?` }
+    }
+
+    let platform = parsed.platform
+    if (!platform && this.messageContext) {
+      platform = await this.messageContext.findPlatform(parsed.recipient)
+    }
+    if (!platform) {
+      return {
+        kind: 'unsupported',
+        message: `Which app should I use to message ${parsed.recipient}? Telegram is available.`,
+      }
+    }
+
+    return {
+      kind: 'action',
+      proposal: {
+        action: {
+          type: 'send_message',
+          platform,
+          recipient: parsed.recipient,
+          message: parsed.message,
+        },
+        summary: `Send a Telegram message to ${parsed.recipient}`,
+      },
+    }
+  }
+
   async plan(transcript: string): Promise<ActionPlan> {
-    const messagePlan = parseExplicitTelegramMessage(transcript)
+    const messagePlan = await this.planMessageCommand(transcript)
     if (messagePlan) return messagePlan
+    const researchPlan = parseResearchCommand(transcript)
+    if (researchPlan) return researchPlan
 
     const configuredProjects = this.getProjects()
     const configuredPlan = this.planner.plan(transcript, configuredProjects)
@@ -618,11 +732,27 @@ export class ActionService {
       }
     }
 
+    if (action.type === 'research_web') {
+      if (!this.webResearcher) return { ok: false, message: 'Web research is unavailable.' }
+      try {
+        return { ok: true, message: await this.webResearcher.research(action.query) }
+      } catch (error) {
+        return {
+          ok: false,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : 'The web research task could not be completed.',
+        }
+      }
+    }
+
     if (action.type === 'send_message') {
       if (!this.messageSender) return { ok: false, message: 'Message sending is unavailable.' }
       try {
-        await this.messageSender.send(action.recipient, action.message)
-        return { ok: true, message: `Message sent to ${action.recipient} on Telegram.` }
+        const receipt = await this.messageSender.send(action.recipient, action.message)
+        await this.messageContext?.remember(action.recipient, 'telegram', receipt.recipient)
+        return { ok: true, message: `Message sent to ${receipt.recipient} on Telegram.` }
       } catch (error) {
         return {
           ok: false,

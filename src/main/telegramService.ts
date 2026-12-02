@@ -10,7 +10,7 @@ const resultSchema = z.union([
 ])
 
 export class TelegramMessageService {
-  async send(recipient: string, message: string): Promise<void> {
+  async send(recipient: string, message: string): Promise<{ recipient: string }> {
     const scriptPath = join(app.getAppPath(), 'resources', 'windows', 'telegram-message.ps1')
     const output = await new Promise<string>((resolve, reject) => {
       const child = spawn(
@@ -55,5 +55,6 @@ export class TelegramMessageService {
       throw new Error('Telegram automation returned an unreadable result.')
     }
     if (!parsed.ok) throw new Error(parsed.message)
+    return { recipient: parsed.recipient }
   }
 }
