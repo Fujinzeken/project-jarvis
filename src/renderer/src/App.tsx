@@ -485,6 +485,10 @@ export function App() {
                   <code>{lastAction.action.recipient} · Telegram</code>
                 ) : lastAction.action.type === 'research_web' ? (
                   <code>{lastAction.action.query}</code>
+                ) : lastAction.action.type === 'send_agent_prompt' ? (
+                  <code>OpenCode · prompt</code>
+                ) : lastAction.action.type === 'read_agent_response' ? (
+                  <code>OpenCode</code>
                 ) : 'projectName' in lastAction.action ? (
                   <code>{lastAction.action.projectName}</code>
                 ) : (
@@ -494,6 +498,9 @@ export function App() {
             </div>
             {lastAction.action.type === 'send_message' && (
               <p className="message-preview">{lastAction.action.message}</p>
+            )}
+            {lastAction.action.type === 'send_agent_prompt' && (
+              <p className="message-preview">{lastAction.action.prompt}</p>
             )}
             {lastAction.message && <p>{lastAction.message}</p>}
           </section>

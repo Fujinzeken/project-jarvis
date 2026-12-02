@@ -60,6 +60,19 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       query: z.string().trim().min(1).max(500),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('send_agent_prompt'),
+      agent: z.literal('opencode'),
+      prompt: z.string().trim().min(1).max(4_000),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('read_agent_response'),
+      agent: z.literal('opencode'),
+    })
+    .strict(),
 ])
 
 export type AssistantAction = z.infer<typeof assistantActionSchema>

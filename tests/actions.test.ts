@@ -5,11 +5,13 @@ import {
   ActionService,
   normalizeHttpUrl,
   OpenAiIntentPlanner,
+  parseCodingAgentCommand,
   parseExplicitTelegramMessage,
   parseResearchCommand,
   PolicyEngine,
   RuleBasedActionPlanner,
   type AppLauncher,
+  type CodingAgentBridge,
   type DesktopAdapter,
   type MessageSender,
   type ProjectResolver,
@@ -278,6 +280,66 @@ describe('action policy and execution', () => {
       ok: false,
       message: 'Windows could not open that address in your browser.',
     })
+  })
+})
+
+describe('OpenCode bridge', () => {
+  const codingAgent: CodingAgentBridge = {
+    sendPrompt: vi.fn().mockResolvedValue(undefined),
+    readLatestResponse: vi.fn().mockResolvedValue('The agent asks whether to use option A or B.'),
+  }
+
+  it('parses explicit prompt and read commands', () => {
+    expect(parseCodingAgentCommand('Tell OpenCode to add an export button.')).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'send_agent_prompt', agent: 'opencode', prompt: 'add an export button.' },
+      },
+    })
+    expect(
+      parseCodingAgentCommand('Send this to my coding agent: add a loading state.'),
+    ).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'send_agent_prompt', prompt: 'add a loading state.' } },
+    })
+    expect(parseCodingAgentCommand("Read the coding agent's response.")).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'read_agent_response', agent: 'opencode' } },
+    })
+  })
+
+  it('does not send a prompt when the command has no body', () => {
+    expect(parseCodingAgentCommand('Send this to the coding agent')).toMatchObject({
+      kind: 'unsupported',
+    })
+  })
+
+  it('executes send and read actions through the bridge', async () => {
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      codingAgent,
+    )
+
+    await expect(
+      service.execute({ type: 'send_agent_prompt', agent: 'opencode', prompt: 'Add a test.' }),
+    ).resolves.toEqual({ ok: true, message: 'Prompt sent to OpenCode.' })
+    expect(codingAgent.sendPrompt).toHaveBeenCalledWith('Add a test.')
+
+    await expect(
+      service.execute({ type: 'read_agent_response', agent: 'opencode' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'The agent asks whether to use option A or B.',
+    })
+    expect(codingAgent.readLatestResponse).toHaveBeenCalled()
   })
 })
 

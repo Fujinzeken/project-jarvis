@@ -42,6 +42,19 @@ describe('conversation tutor', () => {
     expect(messages[2]).toMatchObject({ role: 'assistant' })
   })
 
+  it('accepts external coding-agent context for follow-up discussion', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(completion('Option B is safer.'))
+    const service = new ConversationService(() => 'sk-test-key', fetchImpl)
+
+    service.rememberContext('The coding agent asks: use option A or B?')
+    await service.respond('Which option is safer?')
+
+    const messages = requestMessages(fetchImpl)
+    expect(messages).toHaveLength(3)
+    expect(messages[1]).toMatchObject({ role: 'assistant' })
+    expect(messages[1].content).toContain('option A or B')
+  })
+
   it('expires stale conversation context', async () => {
     let now = 1_000
     const fetchImpl = vi

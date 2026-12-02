@@ -85,6 +85,19 @@ A complete explicit command is treated as authorization to send; missing recipie
 
 After a successful send, Jarvis learns a local alias mapping such as `Alex → Telegram → Alex Example`. A later “Tell Alex…” can use that learned platform without repeating it. Contact memory is stored only in Electron's user-data folder, never in the repository. It is learned from interactions; Jarvis does not silently import messaging histories.
 
+### OpenCode coding-agent bridge
+
+Jarvis can work with the **currently open OpenCode session**:
+
+- “Tell OpenCode to add an export button.”
+- “Send this to my coding agent: add a loading state.”
+- “Read the coding agent’s response.”
+- “What did OpenCode say?”
+
+The bridge locates OpenCode’s real `Prompt` composer through Windows UI Automation. It refuses to overwrite an existing draft, inserts the exact prompt, invokes the Send button, and verifies the composer cleared before reporting success. Reading extracts the visible chat through accessibility and summarizes the latest agent response/options with `gpt-6-luna`; that summary is added to the in-memory conversation context so follow-up questions can discuss it.
+
+Current limitation: this slice operates on the active OpenCode session. Automatically opening or switching an OpenCode project is not implemented yet, and Claude Code/Cline adapters are still pending.
+
 ### Conversation and tutoring
 
 Speech that is not a desktop command becomes a conversational answer instead of a canned “I heard” response:
@@ -151,7 +164,7 @@ npm test
 npm run build
 ```
 
-Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, explicit Telegram message parsing, browser-research queries, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, explicit Telegram message parsing, OpenCode prompt/read commands, browser-research queries, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries, and [TODO.md](./TODO.md) for the roadmap and remaining MVP gaps.
 

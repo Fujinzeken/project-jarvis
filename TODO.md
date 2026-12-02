@@ -106,12 +106,19 @@ Legend:
   - Send only on explicit intent
   - Read the latest response
   - Select an option
-- [ ] OpenCode adapter
+- [~] OpenCode adapter for the active session
+  - [x] Locate and verify the Prompt composer
+  - [x] Refuse to overwrite existing drafts
+  - [x] Send explicit prompts and verify the composer cleared
+  - [x] Read the latest response/options through accessibility
+  - [x] Add the response to short-term conversation context
+  - [ ] Open/switch projects inside OpenCode
+  - [ ] Submit a selected option through a dedicated follow-up flow
 - [ ] Claude Code inside VS Code adapter
 - [ ] Cline inside VS Code adapter
-- [ ] Read agent questions and options through accessibility
+- [ ] Read agent questions and options through accessibility (OpenCode partial)
 - [ ] Add screenshot/vision fallback only where accessibility is insufficient
-- [ ] Discuss options conversationally, then submit the chosen option
+- [ ] Discuss options conversationally, then submit the chosen option (discussion context works; selection send pending)
 - [ ] Preserve coding-agent conversation context between voice turns
 
 ## Conversation and tutoring mode

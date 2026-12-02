@@ -35,6 +35,7 @@ import { ConversationService } from './conversationService'
 import { CredentialStore } from './credentials'
 import { WindowsDesktopAdapter } from './desktopAdapter'
 import { HoldShortcutManager } from './holdShortcut'
+import { OpenCodeService } from './openCodeService'
 import { WorkspaceProjectResolver } from './projectResolver'
 import { WebResearchService } from './researchService'
 import { SettingsStore } from './settings'
@@ -376,6 +377,11 @@ if (app.requestSingleInstanceLock()) {
   const telegram = new TelegramMessageService()
   const researcher = new WebResearchService(() => credentials.getApiKey())
   const conversation = new ConversationService(() => credentials.getApiKey())
+  const openCode = new OpenCodeService(
+    () => credentials.getApiKey(),
+    fetch,
+    (text) => conversation.rememberContext(text),
+  )
   const actions = new ActionService(
     desktop,
     () => credentials.getApiKey(),
@@ -394,6 +400,7 @@ if (app.requestSingleInstanceLock()) {
       remember: (alias, platform, displayName) => contacts.remember(alias, platform, displayName),
     },
     researcher,
+    openCode,
   )
   const hotkeys = new HoldShortcutManager(
     (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),

@@ -44,6 +44,17 @@ export class ConversationService {
     this.lastActivity = 0
   }
 
+  rememberContext(text: string): void {
+    const content = text.trim().slice(0, 8_000)
+    if (!content) return
+    this.turns.push({
+      role: 'assistant',
+      content: `Context from the active OpenCode coding agent:\n${content}`,
+    })
+    if (this.turns.length > MAX_TURNS) this.turns = this.turns.slice(-MAX_TURNS)
+    this.lastActivity = this.now()
+  }
+
   async respond(transcript: string): Promise<ConversationResult> {
     const userText = transcript.trim().slice(0, MAX_TRANSCRIPT_LENGTH)
     if (!userText) return { ok: false, message: 'There was no text to answer.' }

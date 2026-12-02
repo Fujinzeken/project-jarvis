@@ -213,6 +213,56 @@ export function parseMessageCommand(transcript: string): ParsedMessageCommand | 
   return null
 }
 
+export function parseCodingAgentCommand(transcript: string): ActionPlan | null {
+  const text = transcript
+    .trim()
+    .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
+    .replace(/^(?:(?:can|could|would)\s+you\s+)?/i, '')
+
+  if (
+    /^(?:read|check)\s+(?:the\s+)?(?:coding agent|opencode)(?:'s)?\s*(?:response|answer|reply|output)?\s*[.!?]*$/i.test(
+      text,
+    ) ||
+    /^what\s+did\s+(?:the\s+)?(?:coding agent|opencode)\s+(?:say|respond|reply|answer)\b/i.test(text) ||
+    /^what(?:'s| is)\s+(?:the\s+)?(?:coding agent|opencode)\s+(?:saying|response|answer)\b/i.test(text)
+  ) {
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'read_agent_response', agent: 'opencode' },
+        summary: 'Read the latest OpenCode response',
+      },
+    }
+  }
+
+  const patterns = [
+    /^(?:send|pass|give)\s+(?:this|that|the following)\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s*[:,]?\s*(.+)$/i,
+    /^send\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s*[:,]?\s*(.+)$/i,
+    /^(?:tell|ask)\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s+(?:to\s+)?(.+)$/i,
+  ]
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const prompt = match[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
+    if (!prompt) continue
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'send_agent_prompt', agent: 'opencode', prompt },
+        summary: 'Send a prompt to OpenCode',
+      },
+    }
+  }
+
+  if (
+    /^(?:send|tell|ask)\b/i.test(text) &&
+    /\b(?:coding agent|opencode)\b/i.test(text)
+  ) {
+    return { kind: 'unsupported', message: 'What should I send to OpenCode?' }
+  }
+  return null
+}
+
 export function parseResearchCommand(transcript: string): ActionPlan | null {
   const text = transcript
     .trim()
@@ -534,6 +584,25 @@ export class ActionRegistry {
         validate: (input) => parseActionOfType(input, 'research_web'),
       },
     ],
+    [
+      'send_agent_prompt',
+      {
+        type: 'send_agent_prompt',
+        label: 'Send prompt to OpenCode',
+        risk: 'high',
+        explicitIntentOnly: true,
+        validate: (input) => parseActionOfType(input, 'send_agent_prompt'),
+      },
+    ],
+    [
+      'read_agent_response',
+      {
+        type: 'read_agent_response',
+        label: 'Read OpenCode response',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'read_agent_response'),
+      },
+    ],
   ])
 
   get(type: string): ActionDefinition | undefined {
@@ -600,6 +669,11 @@ export interface WebResearcher {
   research(query: string): Promise<string>
 }
 
+export interface CodingAgentBridge {
+  sendPrompt(prompt: string): Promise<void>
+  readLatestResponse(): Promise<string>
+}
+
 export class ActionService {
   private readonly planner = new RuleBasedActionPlanner()
   private readonly registry = new ActionRegistry()
@@ -615,6 +689,7 @@ export class ActionService {
     private readonly messageSender?: MessageSender,
     private readonly messageContext?: MessageContext,
     private readonly webResearcher?: WebResearcher,
+    private readonly codingAgent?: CodingAgentBridge,
   ) {}
 
   private async planMessageCommand(transcript: string): Promise<ActionPlan | null> {
@@ -690,6 +765,8 @@ export class ActionService {
     if (messagePlan) return messagePlan
     const researchPlan = parseResearchCommand(transcript)
     if (researchPlan) return researchPlan
+    const codingAgentPlan = parseCodingAgentCommand(transcript)
+    if (codingAgentPlan) return codingAgentPlan
 
     const configuredProjects = this.getProjects()
     const configuredPlan = this.planner.plan(transcript, configuredProjects)
@@ -770,6 +847,25 @@ export class ActionService {
         return { ok: true, message: `Opened ${new URL(action.url).hostname} in your browser.` }
       } catch {
         return { ok: false, message: 'Windows could not open that address in your browser.' }
+      }
+    }
+
+    if (action.type === 'send_agent_prompt' || action.type === 'read_agent_response') {
+      if (!this.codingAgent) return { ok: false, message: 'The OpenCode bridge is unavailable.' }
+      try {
+        if (action.type === 'send_agent_prompt') {
+          await this.codingAgent.sendPrompt(action.prompt)
+          return { ok: true, message: 'Prompt sent to OpenCode.' }
+        }
+        return { ok: true, message: await this.codingAgent.readLatestResponse() }
+      } catch (error) {
+        return {
+          ok: false,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : 'The OpenCode request could not be completed.',
+        }
       }
     }
 

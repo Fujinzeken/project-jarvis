@@ -40,6 +40,10 @@ Chromium `MediaRecorder` produces WebM/Opus where supported. The renderer decode
 
 Both paths have a 45-second timeout and process/network cancellation. Keys are encrypted with Electron `safeStorage` (Windows DPAPI) before being written as ciphertext. The renderer can set or clear a key but can never read it back.
 
+### OpenCode coding-agent bridge
+
+The first coding-agent adapter targets the active OpenCode desktop session through Windows UI Automation. It locates the visible control named `Prompt`, refuses to overwrite a non-empty draft, inserts the exact prompt through `ValuePattern`, invokes the visible `Send` button, and verifies the composer cleared before claiming success. Reading selects the largest visible chat document, extracts its accessibility text, and asks `gpt-6-luna` to isolate/summarize the latest coding-agent response and any options. That summary is added to the in-memory conversation context. Project switching inside OpenCode and VS Code webview agents are not implemented yet.
+
 ### Conversational tutor
 
 When action planning returns no action, the transcript goes to a main-process `ConversationService` instead of a fixed echo. It calls `gpt-6-luna` with a voice-oriented tutoring prompt and an in-memory rolling history capped at 12 turns and 15 minutes. No conversation text is written to disk or logs. The response is displayed and sent through the existing TTS path; it cannot create or authorize a desktop action.
