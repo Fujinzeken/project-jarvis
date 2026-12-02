@@ -73,6 +73,12 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       agent: z.literal('opencode'),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('open_path'),
+      path: z.string().trim().min(1).max(1_000),
+    })
+    .strict(),
 ])
 
 export type AssistantAction = z.infer<typeof assistantActionSchema>
@@ -92,7 +98,11 @@ export interface ClarificationCandidate {
 
 export type ProjectActionType = 'open_project' | 'open_terminal'
 export type AppActionType = 'open_app' | 'focus_app'
-export type ClarificationActionType = ProjectActionType | AppActionType | 'send_message'
+export type ClarificationActionType =
+  | ProjectActionType
+  | AppActionType
+  | 'send_message'
+  | 'open_path'
 
 export interface SendMessageClarificationContext {
   platform: 'telegram'

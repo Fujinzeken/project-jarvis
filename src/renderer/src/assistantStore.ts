@@ -93,6 +93,9 @@ function clarificationAction(
       message: sendContext.message,
     }
   }
+  if (actionType === 'open_path') {
+    return { type: 'open_path', path: candidate.id }
+  }
   if (actionType === 'open_app' || actionType === 'focus_app') {
     return { type: actionType, appName: candidate.name, appId: candidate.id }
   }
@@ -104,6 +107,7 @@ function clarificationSummary(
   candidate: ClarificationCandidate,
 ): string {
   if (actionType === 'send_message') return `Send a Telegram message to ${candidate.name}`
+  if (actionType === 'open_path') return `Open ${candidate.name}`
   if (actionType === 'open_terminal') return `Open a terminal in ${candidate.name}`
   if (actionType === 'focus_app') return `Focus ${candidate.name}`
   return `Open ${candidate.name}`

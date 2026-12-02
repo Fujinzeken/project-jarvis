@@ -41,7 +41,8 @@ Legend:
 - [x] Ambiguity and failure tests
 - [x] Workspace-root project discovery and pinned projects
 - [x] Clarification selection for projects, apps and Telegram contacts
-- [~] Generic opening of arbitrary validated files/folders outside project roots
+- [x] Search/resolve/open files and folders by spoken name within approved workspace roots
+- [~] Generic opening of validated files/folders outside approved roots
 - [~] Generic text insertion into the currently focused field
 - [ ] General confirmation state machine with pending-action expiry for medium/high-risk operations
 
@@ -135,6 +136,8 @@ Legend:
 
 - [ ] Editable transcript and “retry request” before execution
 - [ ] Generic `type_text`/clipboard handoff with explicit target and preview
+- [ ] First-run workspace-root onboarding for new users
+- [ ] OS search index integration for indexed machine-wide discovery
 - [ ] Validated file/folder opening outside workspace roots
 - [ ] Medium/high-risk confirmation UI with action-bound, expiring approval
 - [ ] User-managed technical vocabulary and project names

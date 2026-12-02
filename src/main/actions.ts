@@ -12,6 +12,7 @@ import {
   type ProjectActionType,
 } from '../shared/actions'
 import { editorLabels, type ProjectConfig } from '../shared/projects'
+import type { FileMatch } from './fileResolver'
 
 export type ActionRisk = 'low' | 'medium' | 'high'
 
@@ -210,6 +211,29 @@ export function parseMessageCommand(transcript: string): ParsedMessageCommand | 
     if (recipient) return { recipient, message: null, platform }
   }
 
+  return null
+}
+
+export function parseFileCommand(transcript: string): string | null {
+  const text = transcript
+    .trim()
+    .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
+    .replace(/^(?:(?:can|could|would)\s+you\s+)?/i, '')
+
+  const patterns = [
+    /^(?:find|locate|search\s+for)\s+(?:the\s+)?(?:file|document|folder|directory)\s+(?:called\s+|named\s+)?(.+)$/i,
+    /^(?:open|show)\s+(?:the\s+)?(?:file|document|folder|directory)\s+(?:called\s+|named\s+)?(.+)$/i,
+    /^(?:open|show)\s+(.+\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|png|jpe?g|gif|webp|mp3|wav|mp4|mov|zip))$/i,
+  ]
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const query = match[1]
+      .replace(/[.?!]+$/, '')
+      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+      .trim()
+    if (query) return query
+  }
   return null
 }
 
@@ -603,6 +627,15 @@ export class ActionRegistry {
         validate: (input) => parseActionOfType(input, 'read_agent_response'),
       },
     ],
+    [
+      'open_path',
+      {
+        type: 'open_path',
+        label: 'Open file or folder',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'open_path'),
+      },
+    ],
   ])
 
   get(type: string): ActionDefinition | undefined {
@@ -631,8 +664,14 @@ export class PolicyEngine {
 
 export interface DesktopAdapter {
   openUrl(url: string): Promise<void>
+  openPath(path: string): Promise<void>
   openProject(project: ProjectConfig): Promise<void>
   openTerminal(project: ProjectConfig): Promise<void>
+}
+
+export interface LocalFileResolver {
+  search(query: string): Promise<FileMatch[]>
+  resolveSafePath(path: string): Promise<string>
 }
 
 export interface ProjectResolver {
@@ -690,6 +729,7 @@ export class ActionService {
     private readonly messageContext?: MessageContext,
     private readonly webResearcher?: WebResearcher,
     private readonly codingAgent?: CodingAgentBridge,
+    private readonly fileResolver?: LocalFileResolver,
   ) {}
 
   private async planMessageCommand(transcript: string): Promise<ActionPlan | null> {
@@ -760,6 +800,41 @@ export class ActionService {
     }
   }
 
+  private async planFileCommand(transcript: string): Promise<ActionPlan | null> {
+    const query = parseFileCommand(transcript)
+    if (!query) return null
+    if (!this.fileResolver) {
+      return { kind: 'unsupported', message: 'Local file search is unavailable.' }
+    }
+
+    const matches = await this.fileResolver.search(query)
+    if (matches.length === 0) {
+      return {
+        kind: 'unsupported',
+        message: `I could not find a file or folder matching “${query}” in your workspace roots.`,
+      }
+    }
+    if (matches.length === 1 && matches[0].score >= 0.8) {
+      return {
+        kind: 'action',
+        proposal: {
+          action: { type: 'open_path', path: matches[0].path },
+          summary: `Open ${matches[0].name}`,
+        },
+      }
+    }
+    return {
+      kind: 'clarification',
+      actionType: 'open_path',
+      message: `I found multiple paths matching “${query}”. Which one?`,
+      candidates: matches.map((match) => ({
+        id: match.path,
+        name: match.name,
+        detail: match.detail,
+      })),
+    }
+  }
+
   async plan(transcript: string): Promise<ActionPlan> {
     const messagePlan = await this.planMessageCommand(transcript)
     if (messagePlan) return messagePlan
@@ -767,6 +842,8 @@ export class ActionService {
     if (researchPlan) return researchPlan
     const codingAgentPlan = parseCodingAgentCommand(transcript)
     if (codingAgentPlan) return codingAgentPlan
+    const filePlan = await this.planFileCommand(transcript)
+    if (filePlan) return filePlan
 
     const configuredProjects = this.getProjects()
     const configuredPlan = this.planner.plan(transcript, configuredProjects)
@@ -847,6 +924,23 @@ export class ActionService {
         return { ok: true, message: `Opened ${new URL(action.url).hostname} in your browser.` }
       } catch {
         return { ok: false, message: 'Windows could not open that address in your browser.' }
+      }
+    }
+
+    if (action.type === 'open_path') {
+      if (!this.fileResolver) return { ok: false, message: 'Local file opening is unavailable.' }
+      try {
+        const safePath = await this.fileResolver.resolveSafePath(action.path)
+        await this.desktop.openPath(safePath)
+        return { ok: true, message: `Opened ${safePath.split(/[\\/]/).pop() ?? safePath}.` }
+      } catch (error) {
+        return {
+          ok: false,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : 'Windows could not open that file or folder.',
+        }
       }
     }
 

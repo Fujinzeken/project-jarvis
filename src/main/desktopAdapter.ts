@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { shell } from 'electron'
+
 import type { ProjectConfig } from '../shared/projects'
 import type { DesktopAdapter } from './actions'
 
@@ -68,6 +70,11 @@ export class WindowsDesktopAdapter implements DesktopAdapter {
 
   openUrl(url: string): Promise<void> {
     return this.openExternal(url)
+  }
+
+  async openPath(path: string): Promise<void> {
+    const error = await shell.openPath(path)
+    if (error) throw new Error(`Windows could not open that path: ${error}`)
   }
 
   async openProject(project: ProjectConfig): Promise<void> {

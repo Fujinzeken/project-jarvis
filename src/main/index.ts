@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
+
 import { pathToFileURL } from 'node:url'
 
 import {
@@ -34,6 +35,7 @@ import { ContactStore } from './contacts'
 import { ConversationService } from './conversationService'
 import { CredentialStore } from './credentials'
 import { WindowsDesktopAdapter } from './desktopAdapter'
+import { FileResolver } from './fileResolver'
 import { HoldShortcutManager } from './holdShortcut'
 import { OpenCodeService } from './openCodeService'
 import { WorkspaceProjectResolver } from './projectResolver'
@@ -349,20 +351,15 @@ app.on('second-instance', () => {
 
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
-  const desktopPath = join(app.getPath('home'), 'Desktop')
   const defaultWorkspaceRoots = [
-    join(desktopPath, 'Work'),
-    join(desktopPath, 'work'),
-    join(desktopPath, 'projects'),
-    join(desktopPath, 'mobile'),
+    app.getPath('desktop'),
+    app.getPath('documents'),
+    app.getPath('downloads'),
   ]
     .filter((path, index, all) => {
       return existsSync(path) && all.findIndex((item) => item.toLowerCase() === path.toLowerCase()) === index
     })
     .slice(0, 10)
-  if (defaultWorkspaceRoots.length === 0 && existsSync(desktopPath)) {
-    defaultWorkspaceRoots.push(desktopPath)
-  }
   const settings = new SettingsStore(
     join(app.getPath('userData'), 'settings.json'),
     defaultWorkspaceRoots,
@@ -373,6 +370,7 @@ if (app.requestSingleInstanceLock()) {
   const tts = new SystemTextToSpeechManager()
   const desktop = new WindowsDesktopAdapter((url) => shell.openExternal(url, { activate: true }))
   const projectResolver = new WorkspaceProjectResolver(() => settings.get().workspaceRoots)
+  const fileResolver = new FileResolver(() => settings.get().workspaceRoots)
   const apps = new WindowsAppService()
   const telegram = new TelegramMessageService()
   const researcher = new WebResearchService(() => credentials.getApiKey())
@@ -401,6 +399,7 @@ if (app.requestSingleInstanceLock()) {
     },
     researcher,
     openCode,
+    fileResolver,
   )
   const hotkeys = new HoldShortcutManager(
     (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),

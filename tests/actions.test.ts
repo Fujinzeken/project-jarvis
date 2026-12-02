@@ -7,12 +7,14 @@ import {
   OpenAiIntentPlanner,
   parseCodingAgentCommand,
   parseExplicitTelegramMessage,
+  parseFileCommand,
   parseResearchCommand,
   PolicyEngine,
   RuleBasedActionPlanner,
   type AppLauncher,
   type CodingAgentBridge,
   type DesktopAdapter,
+  type LocalFileResolver,
   type MessageSender,
   type ProjectResolver,
 } from '../src/main/actions'
@@ -28,6 +30,7 @@ const PROJECT: ProjectConfig = {
 function desktop(overrides: Partial<DesktopAdapter> = {}): DesktopAdapter {
   return {
     openUrl: vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined),
+    openPath: vi.fn<(path: string) => Promise<void>>().mockResolvedValue(undefined),
     openProject: vi.fn<(project: ProjectConfig) => Promise<void>>().mockResolvedValue(undefined),
     openTerminal: vi.fn<(project: ProjectConfig) => Promise<void>>().mockResolvedValue(undefined),
     ...overrides,
@@ -279,6 +282,96 @@ describe('action policy and execution', () => {
     await expect(service.execute({ type: 'open_url', url: 'https://example.com' })).resolves.toEqual({
       ok: false,
       message: 'Windows could not open that address in your browser.',
+    })
+  })
+})
+
+describe('local file resolution', () => {
+  const fileResolver: LocalFileResolver = {
+    search: vi.fn().mockResolvedValue([
+      {
+        id: 'C:\\Docs\\taxes.pdf',
+        name: 'taxes.pdf',
+        detail: 'C:\\Docs\\taxes.pdf',
+        path: 'C:\\Docs\\taxes.pdf',
+        score: 0.95,
+      },
+    ]),
+    resolveSafePath: vi.fn().mockResolvedValue('C:\\Docs\\taxes.pdf'),
+  }
+
+  it('parses file-oriented commands without hijacking app commands', () => {
+    expect(parseFileCommand('Find the file called taxes pdf')).toBe('taxes pdf')
+    expect(parseFileCommand('Open my report.pdf')).toBe('my report.pdf')
+    expect(parseFileCommand('Open VS Code')).toBeNull()
+  })
+
+  it('plans and opens a resolved file', async () => {
+    const adapter = desktop()
+    const service = new ActionService(
+      adapter,
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      fileResolver,
+    )
+
+    await expect(service.plan('Find the file called taxes pdf')).resolves.toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_path', path: 'C:\\Docs\\taxes.pdf' },
+      },
+    })
+    await expect(
+      service.execute({ type: 'open_path', path: 'C:\\Docs\\taxes.pdf' }),
+    ).resolves.toEqual({ ok: true, message: 'Opened taxes.pdf.' })
+    expect(adapter.openPath).toHaveBeenCalledWith('C:\\Docs\\taxes.pdf')
+  })
+
+  it('asks which file to open when names are ambiguous', async () => {
+    const resolver: LocalFileResolver = {
+      search: vi.fn().mockResolvedValue([
+        {
+          id: 'C:\\Docs\\taxes.pdf',
+          name: 'taxes.pdf',
+          detail: 'C:\\Docs\\taxes.pdf',
+          path: 'C:\\Docs\\taxes.pdf',
+          score: 0.95,
+        },
+        {
+          id: 'C:\\Archive\\taxes.pdf',
+          name: 'taxes.pdf',
+          detail: 'C:\\Archive\\taxes.pdf',
+          path: 'C:\\Archive\\taxes.pdf',
+          score: 0.95,
+        },
+      ]),
+      resolveSafePath: vi.fn(),
+    }
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resolver,
+    )
+
+    await expect(service.plan('Open the file called taxes pdf')).resolves.toMatchObject({
+      kind: 'clarification',
+      actionType: 'open_path',
+      candidates: [{ detail: 'C:\\Docs\\taxes.pdf' }, { detail: 'C:\\Archive\\taxes.pdf' }],
     })
   })
 })

@@ -489,6 +489,8 @@ export function App() {
                   <code>OpenCode · prompt</code>
                 ) : lastAction.action.type === 'read_agent_response' ? (
                   <code>OpenCode</code>
+                ) : lastAction.action.type === 'open_path' ? (
+                  <code>{lastAction.action.path}</code>
                 ) : 'projectName' in lastAction.action ? (
                   <code>{lastAction.action.projectName}</code>
                 ) : (

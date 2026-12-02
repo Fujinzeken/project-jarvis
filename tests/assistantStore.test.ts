@@ -387,6 +387,31 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().response).toBe('Focused Chrome.')
   })
 
+  it('builds an open-path action from a file clarification choice', async () => {
+    const { store, execute } = harness()
+    const candidate = {
+      id: 'C:\\Docs\\budget.pdf',
+      name: 'budget.pdf',
+      detail: 'C:\\Docs\\budget.pdf',
+    }
+    store.setState({
+      pendingClarification: {
+        message: 'Which file?',
+        actionType: 'open_path',
+        candidates: [candidate],
+      },
+    })
+    execute.mockResolvedValue({ ok: true, message: 'Opened budget.pdf.' })
+
+    await store.getState().chooseClarification(candidate)
+
+    expect(execute).toHaveBeenCalledWith({
+      type: 'open_path',
+      path: 'C:\\Docs\\budget.pdf',
+    })
+    expect(store.getState().response).toBe('Opened budget.pdf.')
+  })
+
   it('builds a Telegram send action from a contact clarification choice', async () => {
     const { store, execute } = harness()
     const candidate = { id: 'Alex One', name: 'Alex One', detail: 'Telegram contact' }

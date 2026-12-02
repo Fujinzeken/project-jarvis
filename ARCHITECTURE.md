@@ -40,6 +40,10 @@ Chromium `MediaRecorder` produces WebM/Opus where supported. The renderer decode
 
 Both paths have a 45-second timeout and process/network cancellation. Keys are encrypted with Electron `safeStorage` (Windows DPAPI) before being written as ciphertext. The renderer can set or clear a key but can never read it back.
 
+### Portable local file tools
+
+`FileResolver` indexes files/folders beneath user-approved workspace roots, skipping dependency/build folders and symlinks. Search uses compact-name and token matching, returns canonical-path candidates through the standard clarification UI, and never silently chooses between ambiguous paths. Before opening, the main process resolves real paths, verifies they remain inside approved roots, rejects executable/script extensions, and opens only regular files or directories. New installs use Electron's OS-known desktop/documents/downloads paths rather than user-specific folder names. Onboarding and OS-index integration are still future work.
+
 ### OpenCode coding-agent bridge
 
 The first coding-agent adapter targets the active OpenCode desktop session through Windows UI Automation. It locates the visible control named `Prompt`, refuses to overwrite a non-empty draft, inserts the exact prompt through `ValuePattern`, invokes the visible `Send` button, and verifies the composer cleared before claiming success. Reading selects the largest visible chat document, extracts its accessibility text, and asks `gpt-6-luna` to isolate/summarize the latest coding-agent response and any options. That summary is added to the in-memory conversation context. Project switching inside OpenCode and VS Code webview agents are not implemented yet.
