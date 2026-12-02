@@ -81,6 +81,18 @@ Legend:
 - [x] Visible actionable errors and no false success claims
 - [x] Visible microphone state, user-initiated recording and cancellation
 
+## Tooling and productization
+
+- [x] Portable file search/resolution within approved roots
+- [x] Playwright browser extraction using installed Chrome/Edge
+- [x] Swappable search-provider interface
+- [ ] General `ToolRegistry` with structured LLM tool calls and a bounded multi-step loop
+- [ ] Additional search providers (Brave, Tavily, Exa, SearXNG)
+- [ ] Browser result navigation and page-reading tools beyond search summaries
+- [ ] First-run onboarding for workspace roots, providers and permissions
+- [ ] Local CLI/server API adapters for OpenCode and Claude Code
+- [ ] SQLite persistent memory with FTS and task summaries
+
 ## Now — highest priority
 
 - [ ] **Research → summary → Telegram draft workflow**

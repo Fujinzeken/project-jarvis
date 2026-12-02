@@ -1,5 +1,11 @@
-import { BrowserWindow, shell } from 'electron'
+import { shell } from 'electron'
 import { z } from 'zod'
+
+import {
+  BingPlaywrightProvider,
+  type SearchProvider,
+  type SearchResult,
+} from './searchProvider'
 
 const chatResponseSchema = z.object({
   choices: z
@@ -11,84 +17,42 @@ const chatResponseSchema = z.object({
     .min(1),
 })
 
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-
-function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(message)), milliseconds)
-    promise.then(
-      (value) => {
-        clearTimeout(timeout)
-        resolve(value)
-      },
-      (error) => {
-        clearTimeout(timeout)
-        reject(error)
-      },
-    )
-  })
-}
-
-async function extractSearchText(url: string): Promise<string> {
-  const window = new BrowserWindow({
-    show: false,
-    skipTaskbar: true,
-    width: 1280,
-    height: 900,
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      images: false,
-    },
-  })
-  window.webContents.setAudioMuted(true)
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-
-  try {
-    await withTimeout(
-      window.loadURL(url, { userAgent: USER_AGENT }),
-      15_000,
-      'The web search timed out.',
-    )
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
-    const text = await window.webContents.executeJavaScript(
-      'document.body ? document.body.innerText : ""',
-      true,
-    )
-    return typeof text === 'string' ? text.slice(0, 16_000) : ''
-  } finally {
-    if (!window.isDestroyed()) window.destroy()
-  }
+function formatResults(query: string, results: SearchResult[], pageText: string): string {
+  const sources = results
+    .map((result, index) => {
+      let hostname = result.url
+      try {
+        hostname = new URL(result.url).hostname
+      } catch {
+        // Keep the raw URL if it cannot be parsed.
+      }
+      return `${index + 1}. ${result.title} (${hostname})\n${result.snippet}`
+    })
+    .join('\n\n')
+  return `Research query: ${query}\n\nSearch results:\n${sources || 'No structured snippets.'}\n\nPage text excerpt:\n${pageText}`
 }
 
 export class WebResearchService {
   constructor(
     private readonly getApiKey: () => string | null,
+    private readonly searchProvider: SearchProvider = new BingPlaywrightProvider(),
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly openBrowser: (url: string) => Promise<void> = (url) =>
       shell.openExternal(url, { activate: true }),
   ) {}
 
   async research(query: string): Promise<string> {
-    const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&num=6&hl=en`
-    await this.openBrowser(googleUrl)
+    const visibleUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`
+    await this.openBrowser(visibleUrl)
 
-    let searchText = ''
+    let search
     try {
-      searchText = await extractSearchText(googleUrl)
+      search = await this.searchProvider.search(query)
     } catch {
-      searchText = ''
+      return `I opened the Google search for “${query}”, but the browser automation could not read the results.`
     }
-
-    if (searchText.trim().length < 200) {
-      searchText = await extractSearchText(
-        `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=6`,
-      )
-    }
-    if (!searchText.trim()) {
-      return `I opened the Google search for “${query}”, but I could not read the results.`
+    if (!search.pageText.trim() && search.results.length === 0) {
+      return `I opened the Google search for “${query}”, but I could not read useful results.`
     }
 
     const apiKey = this.getApiKey()
@@ -119,7 +83,7 @@ export class WebResearchService {
             },
             {
               role: 'user',
-              content: `Research query: ${query}\n\nSearch results text:\n${searchText}`,
+              content: formatResults(query, search.results, search.pageText),
             },
           ],
         }),
@@ -130,7 +94,7 @@ export class WebResearchService {
       if (!content) throw new Error('Empty summary')
       return content
     } catch {
-      const condensed = searchText.replace(/\s+/g, ' ').trim().slice(0, 700)
+      const condensed = search.pageText.replace(/\s+/g, ' ').trim().slice(0, 700)
       return `I opened Google for “${query}”. Here is what I could read: ${condensed}`
     }
   }
