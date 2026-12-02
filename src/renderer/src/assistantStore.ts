@@ -5,6 +5,7 @@ import type {
   AssistantAction,
   ClarificationActionType,
   ClarificationCandidate,
+  SendMessageClarificationContext,
 } from '../../shared/actions'
 import {
   MAX_AUDIO_BYTES,
@@ -47,6 +48,7 @@ export interface ClarificationView {
   message: string
   actionType: ClarificationActionType
   candidates: ClarificationCandidate[]
+  sendContext?: SendMessageClarificationContext
 }
 
 function compact(value: string): string {
@@ -78,7 +80,18 @@ function selectClarificationCandidate(
 function clarificationAction(
   actionType: ClarificationActionType,
   candidate: ClarificationCandidate,
-): AssistantAction {
+  sendContext?: SendMessageClarificationContext,
+): AssistantAction | null {
+  if (actionType === 'send_message') {
+    if (!sendContext) return null
+    return {
+      type: 'send_message',
+      platform: sendContext.platform,
+      recipient: candidate.name,
+      alias: sendContext.alias,
+      message: sendContext.message,
+    }
+  }
   if (actionType === 'open_app' || actionType === 'focus_app') {
     return { type: actionType, appName: candidate.name, appId: candidate.id }
   }
@@ -89,9 +102,9 @@ function clarificationSummary(
   actionType: ClarificationActionType,
   candidate: ClarificationCandidate,
 ): string {
+  if (actionType === 'send_message') return `Send a Telegram message to ${candidate.name}`
   if (actionType === 'open_terminal') return `Open a terminal in ${candidate.name}`
   if (actionType === 'focus_app') return `Focus ${candidate.name}`
-  if (actionType === 'open_app') return `Open ${candidate.name}`
   return `Open ${candidate.name}`
 }
 
@@ -324,10 +337,20 @@ export function createAssistantStore(services: AssistantServices) {
           if (pending) {
             const selected = selectClarificationCandidate(pending.candidates, transcript)
             if (selected) {
+              const selectedAction = clarificationAction(
+                pending.actionType,
+                selected,
+                pending.sendContext,
+              )
+              if (!selectedAction) {
+                set({ pendingClarification: null })
+                fail('That clarification is missing its message details.')
+                return
+              }
               set({ pendingClarification: null })
               const result = await runProposal(
                 {
-                  action: clarificationAction(pending.actionType, selected),
+                  action: selectedAction,
                   summary: clarificationSummary(pending.actionType, selected),
                 },
                 activeOperation,
@@ -356,6 +379,7 @@ export function createAssistantStore(services: AssistantServices) {
                 message: plan.message,
                 actionType: plan.actionType,
                 candidates: plan.candidates,
+                sendContext: plan.sendContext,
               },
               response,
               error: null,
@@ -405,12 +429,22 @@ export function createAssistantStore(services: AssistantServices) {
       chooseClarification: async (candidate) => {
         const pending = get().pendingClarification
         if (!pending) return
+        const selectedAction = clarificationAction(
+          pending.actionType,
+          candidate,
+          pending.sendContext,
+        )
+        if (!selectedAction) {
+          set({ pendingClarification: null })
+          fail('That clarification is missing its message details.')
+          return
+        }
         const activeOperation = ++operation
         services.tts.stop()
         set({ pendingClarification: null, error: null, notice: null })
         const result = await runProposal(
           {
-            action: clarificationAction(pending.actionType, candidate),
+            action: selectedAction,
             summary: clarificationSummary(pending.actionType, candidate),
           },
           activeOperation,

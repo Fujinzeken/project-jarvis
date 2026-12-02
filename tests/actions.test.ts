@@ -402,7 +402,10 @@ describe('explicit Telegram messages', () => {
   it('uses learned contact context for a missing platform and remembers the verified name', async () => {
     const sender = messages()
     const context = {
-      findPlatform: vi.fn().mockResolvedValue('telegram' as const),
+      findContact: vi.fn().mockResolvedValue({
+        platform: 'telegram' as const,
+        displayName: 'Alex Example',
+      }),
       remember: vi.fn().mockResolvedValue(undefined),
     }
     const service = new ActionService(
@@ -419,16 +422,22 @@ describe('explicit Telegram messages', () => {
     await expect(service.plan('Tell Alex that I will call later.')).resolves.toMatchObject({
       kind: 'action',
       proposal: {
-        action: { type: 'send_message', platform: 'telegram', recipient: 'Alex' },
+        action: {
+          type: 'send_message',
+          platform: 'telegram',
+          recipient: 'Alex Example',
+          alias: 'Alex',
+        },
       },
     })
     await service.execute({
       type: 'send_message',
       platform: 'telegram',
-      recipient: 'Alex',
+      recipient: 'Alex Example',
+      alias: 'Alex',
       message: 'I will call later.',
     })
-    expect(context.findPlatform).toHaveBeenCalledWith('Alex')
+    expect(context.findContact).toHaveBeenCalledWith('Alex')
     expect(context.remember).toHaveBeenCalledWith('Alex', 'telegram', 'Alex')
   })
 
@@ -442,13 +451,45 @@ describe('explicit Telegram messages', () => {
       undefined,
       messages(),
       {
-        findPlatform: vi.fn().mockResolvedValue(null),
+        findContact: vi.fn().mockResolvedValue(null),
         remember: vi.fn().mockResolvedValue(undefined),
       },
     )
 
     await expect(service.plan('Tell Alex that I will call later.')).resolves.toMatchObject({
       kind: 'unsupported',
+    })
+  })
+
+  it('asks the user to choose when Telegram returns multiple matching contacts', async () => {
+    const sender = messages({
+      findContacts: vi.fn().mockResolvedValue({
+        candidates: [
+          { id: 'Alex One', name: 'Alex One', detail: 'Telegram contact' },
+          { id: 'Alex Two', name: 'Alex Two', detail: 'Telegram contact' },
+        ],
+      }),
+    })
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      sender,
+      { findContact: vi.fn().mockResolvedValue(null), remember: vi.fn() },
+    )
+
+    await expect(service.plan('DM Alex on Telegram: Hello there.')).resolves.toMatchObject({
+      kind: 'clarification',
+      actionType: 'send_message',
+      candidates: [{ name: 'Alex One' }, { name: 'Alex Two' }],
+      sendContext: {
+        platform: 'telegram',
+        alias: 'Alex',
+        message: 'Hello there.',
+      },
     })
   })
 })

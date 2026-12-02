@@ -370,7 +370,12 @@ if (app.requestSingleInstanceLock()) {
     apps,
     telegram,
     {
-      findPlatform: async (alias) => contacts.find(alias)[0]?.platform ?? null,
+      findContact: async (alias) => {
+        const contact = contacts.find(alias)[0]
+        return contact
+          ? { platform: contact.platform, displayName: contact.displayName }
+          : null
+      },
       remember: (alias, platform, displayName) => contacts.remember(alias, platform, displayName),
     },
     researcher,

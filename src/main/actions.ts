@@ -584,10 +584,15 @@ export interface AppLauncher {
 
 export interface MessageSender {
   send(recipient: string, message: string): Promise<{ recipient: string }>
+  findContacts?(
+    alias: string,
+  ): Promise<{ candidates: ClarificationCandidate[]; message?: string }>
 }
 
 export interface MessageContext {
-  findPlatform(alias: string): Promise<'telegram' | null>
+  findContact(
+    alias: string,
+  ): Promise<{ platform: 'telegram'; displayName: string } | null>
   remember(alias: string, platform: 'telegram', displayName: string): Promise<void>
 }
 
@@ -619,14 +624,49 @@ export class ActionService {
       return { kind: 'unsupported', message: `What should I send to ${parsed.recipient}?` }
     }
 
-    let platform = parsed.platform
-    if (!platform && this.messageContext) {
-      platform = await this.messageContext.findPlatform(parsed.recipient)
-    }
+    const remembered = this.messageContext
+      ? await this.messageContext.findContact(parsed.recipient)
+      : null
+    const platform = parsed.platform ?? remembered?.platform ?? null
     if (!platform) {
       return {
         kind: 'unsupported',
         message: `Which app should I use to message ${parsed.recipient}? Telegram is available.`,
+      }
+    }
+
+    let recipient = remembered?.displayName ?? parsed.recipient
+    if (!remembered && this.messageSender?.findContacts) {
+      const search = await this.messageSender.findContacts(parsed.recipient)
+      if (search.candidates.length === 0) {
+        return {
+          kind: 'unsupported',
+          message:
+            search.message ??
+            `I could not find a Telegram contact matching ${parsed.recipient}.`,
+        }
+      }
+
+      const exact = search.candidates.filter(
+        (candidate) => compactProjectName(candidate.name) === compactProjectName(parsed.recipient),
+      )
+      if (exact.length === 1) {
+        recipient = exact[0].name
+      } else {
+        return {
+          kind: 'clarification',
+          actionType: 'send_message',
+          message:
+            exact.length > 1
+              ? `I found multiple Telegram contacts named ${parsed.recipient}. Which one?`
+              : `I could not find an exact Telegram contact. Which one did you mean?`,
+          candidates: search.candidates,
+          sendContext: {
+            platform: 'telegram',
+            alias: parsed.recipient,
+            message: parsed.message,
+          },
+        }
       }
     }
 
@@ -636,10 +676,11 @@ export class ActionService {
         action: {
           type: 'send_message',
           platform,
-          recipient: parsed.recipient,
+          recipient,
+          alias: parsed.recipient,
           message: parsed.message,
         },
-        summary: `Send a Telegram message to ${parsed.recipient}`,
+        summary: `Send a Telegram message to ${recipient}`,
       },
     }
   }
@@ -751,7 +792,11 @@ export class ActionService {
       if (!this.messageSender) return { ok: false, message: 'Message sending is unavailable.' }
       try {
         const receipt = await this.messageSender.send(action.recipient, action.message)
-        await this.messageContext?.remember(action.recipient, 'telegram', receipt.recipient)
+        await this.messageContext?.remember(
+          action.alias ?? action.recipient,
+          'telegram',
+          receipt.recipient,
+        )
         return { ok: true, message: `Message sent to ${receipt.recipient} on Telegram.` }
       } catch (error) {
         return {

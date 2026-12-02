@@ -50,6 +50,7 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       type: z.literal('send_message'),
       platform: z.literal('telegram'),
       recipient: z.string().trim().min(1).max(100),
+      alias: z.string().trim().min(1).max(100).optional(),
       message: z.string().trim().min(1).max(2_000),
     })
     .strict(),
@@ -78,7 +79,13 @@ export interface ClarificationCandidate {
 
 export type ProjectActionType = 'open_project' | 'open_terminal'
 export type AppActionType = 'open_app' | 'focus_app'
-export type ClarificationActionType = ProjectActionType | AppActionType
+export type ClarificationActionType = ProjectActionType | AppActionType | 'send_message'
+
+export interface SendMessageClarificationContext {
+  platform: 'telegram'
+  alias: string
+  message: string
+}
 
 export type ActionPlan =
   | { kind: 'action'; proposal: ActionProposal }
@@ -89,6 +96,7 @@ export type ActionPlan =
       message: string
       actionType: ClarificationActionType
       candidates: ClarificationCandidate[]
+      sendContext?: SendMessageClarificationContext
     }
 
 export type ActionExecutionResult =

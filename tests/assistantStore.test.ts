@@ -381,6 +381,35 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().response).toBe('Focused Chrome.')
   })
 
+  it('builds a Telegram send action from a contact clarification choice', async () => {
+    const { store, execute } = harness()
+    const candidate = { id: 'Alex One', name: 'Alex One', detail: 'Telegram contact' }
+    store.setState({
+      pendingClarification: {
+        message: 'Which Alex?',
+        actionType: 'send_message',
+        candidates: [candidate],
+        sendContext: {
+          platform: 'telegram',
+          alias: 'Alex',
+          message: 'Hello there.',
+        },
+      },
+    })
+    execute.mockResolvedValue({ ok: true, message: 'Message sent to Alex One on Telegram.' })
+
+    await store.getState().chooseClarification(candidate)
+
+    expect(execute).toHaveBeenCalledWith({
+      type: 'send_message',
+      platform: 'telegram',
+      recipient: 'Alex One',
+      alias: 'Alex',
+      message: 'Hello there.',
+    })
+    expect(store.getState().response).toBe('Message sent to Alex One on Telegram.')
+  })
+
   it('starts and finishes a request from the global hold control', async () => {
     const { store, transcribe } = harness()
 
