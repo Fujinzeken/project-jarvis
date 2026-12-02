@@ -2,6 +2,7 @@ import type { AssistantAction } from '../../../shared/actions'
 import type { SettingsPatch, TranscriptionRequest } from '../../../shared/contracts'
 import type {
   ActionService,
+  ConversationService,
   CredentialsService,
   SettingsService,
   SpeechToTextService,
@@ -26,4 +27,8 @@ export const desktopCredentials: CredentialsService = {
 export const desktopActions: ActionService = {
   plan: (transcript: string) => window.jarvis.planAction(transcript),
   execute: (action: AssistantAction) => window.jarvis.executeAction(action),
+}
+
+export const desktopConversation: ConversationService = {
+  respond: (transcript: string) => window.jarvis.respondToConversation(transcript),
 }

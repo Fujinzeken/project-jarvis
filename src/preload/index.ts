@@ -21,6 +21,8 @@ const api: JarvisApi = {
     ipcRenderer.invoke(IPC.controlSpeech, { requestId, action }),
   planAction: (transcript) => ipcRenderer.invoke(IPC.planAction, { transcript }),
   executeAction: (action) => ipcRenderer.invoke(IPC.executeAction, { action }),
+  respondToConversation: (transcript: string) =>
+    ipcRenderer.invoke(IPC.conversationRespond, { transcript }),
   chooseDirectory: () => ipcRenderer.invoke(IPC.chooseDirectory),
   onGlobalHold: (callback) => {
     const listener = (_event: IpcRendererEvent, phase: GlobalHoldPhase) => callback(phase)

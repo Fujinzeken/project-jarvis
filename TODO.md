@@ -97,7 +97,7 @@ Legend:
   - Sequential steps, dependency outputs, cancellation, timeout and fail-closed behavior
   - Visible per-step progress
 
-## Next — coding-agent bridge
+## Next — coding-agent bridge (highest priority after conversation)
 
 - [ ] Define a `CodingAgentAdapter` interface:
   - Open project and agent panel
@@ -116,12 +116,13 @@ Legend:
 
 ## Conversation and tutoring mode
 
-- [ ] Classify non-command utterances as conversation instead of unsupported actions
-- [ ] Add short-term conversational memory
-- [ ] “Teach me about linked lists” with paced sections
-- [ ] Follow-ups: “go deeper,” “give an example,” “next,” “quiz me”
-- [ ] Stop/replay/continue controls for long explanations
-- [ ] Optional web research when current knowledge is insufficient
+- [x] Classify non-command utterances as conversation instead of unsupported actions
+- [x] Add short-term in-memory conversational memory (12 turns, 15-minute expiry)
+- [x] “Teach me about linked lists” with paced sections
+- [x] Follow-ups: “go deeper,” “give an example,” “next,” “quiz me”
+- [x] Stop/replay controls; “continue” works through conversation context
+- [ ] Optional automatic web research when current knowledge is insufficient
+- [ ] Explicit reset/new-topic conversation control
 
 ## Original MVP gaps
 

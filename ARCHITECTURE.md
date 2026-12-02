@@ -40,6 +40,10 @@ Chromium `MediaRecorder` produces WebM/Opus where supported. The renderer decode
 
 Both paths have a 45-second timeout and process/network cancellation. Keys are encrypted with Electron `safeStorage` (Windows DPAPI) before being written as ciphertext. The renderer can set or clear a key but can never read it back.
 
+### Conversational tutor
+
+When action planning returns no action, the transcript goes to a main-process `ConversationService` instead of a fixed echo. It calls `gpt-6-luna` with a voice-oriented tutoring prompt and an in-memory rolling history capped at 12 turns and 15 minutes. No conversation text is written to disk or logs. The response is displayed and sent through the existing TTS path; it cannot create or authorize a desktop action.
+
 ### Text-to-speech
 
 Chromium's `speechSynthesis` produced no audible output in this Electron setup even though it reported completion. TTS therefore uses Windows `System.Speech.Synthesis.SpeechSynthesizer` through a PowerShell-hosted helper process. The helper reads base64 text on stdin, plays asynchronously through the default audio device, and accepts pause/resume/stop commands. Completion is returned to the main process as a fixed JSON event, and cancellation terminates the helper.

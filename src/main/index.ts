@@ -21,6 +21,7 @@ import {
   settingsPatchSchema,
   transcriptionRequestSchema,
   type ApiKeyUpdateResult,
+  type ConversationResult,
   type SpeechControlAction,
   type SpeechPlaybackResult,
   type SettingsUpdateResult,
@@ -30,6 +31,7 @@ import {
 import { ActionService } from './actions'
 import { WindowsAppService } from './appService'
 import { ContactStore } from './contacts'
+import { ConversationService } from './conversationService'
 import { CredentialStore } from './credentials'
 import { WindowsDesktopAdapter } from './desktopAdapter'
 import { HoldShortcutManager } from './holdShortcut'
@@ -55,6 +57,7 @@ const speechControlSchema = z.object({
 })
 const actionPlanSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 const actionExecuteSchema = z.object({ action: assistantActionSchema })
+const conversationSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 let mainWindow: BrowserWindow | null = null
 
 function transcriptionFailure(code: TranscriptionErrorCode, message: string): TranscriptionResult {
@@ -124,6 +127,7 @@ function registerIpc(
   credentials: CredentialStore,
   tts: SystemTextToSpeechManager,
   actions: ActionService,
+  conversation: ConversationService,
 ): void {
   let settingsQueue: Promise<void> = Promise.resolve()
 
@@ -272,6 +276,16 @@ function registerIpc(
     return actions.execute(parsed.data.action)
   })
 
+  ipcMain.handle(
+    IPC.conversationRespond,
+    async (event, input: unknown): Promise<ConversationResult> => {
+      assertTrustedSender(event)
+      const parsed = conversationSchema.safeParse(input)
+      if (!parsed.success) return { ok: false, message: 'The conversation request is invalid.' }
+      return conversation.respond(parsed.data.transcript)
+    },
+  )
+
   ipcMain.handle(IPC.chooseDirectory, async (event) => {
     assertTrustedSender(event)
     if (!mainWindow) return null
@@ -361,6 +375,7 @@ if (app.requestSingleInstanceLock()) {
   const apps = new WindowsAppService()
   const telegram = new TelegramMessageService()
   const researcher = new WebResearchService(() => credentials.getApiKey())
+  const conversation = new ConversationService(() => credentials.getApiKey())
   const actions = new ActionService(
     desktop,
     () => credentials.getApiKey(),
@@ -394,7 +409,7 @@ if (app.requestSingleInstanceLock()) {
     hotkeys.start(),
   ])
   sttProvider.setApiKey(credentials.getApiKey())
-  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions)
+  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, conversation)
   createWindow()
 
   app.on('activate', () => {

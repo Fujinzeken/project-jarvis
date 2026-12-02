@@ -4,6 +4,7 @@ import { createAssistantStore, type AssistantStoreState } from './assistantStore
 import { BrowserAudioCapture } from './services/audioCapture'
 import {
   desktopActions,
+  desktopConversation,
   desktopCredentials,
   desktopSettings,
   desktopSpeechToText,
@@ -19,6 +20,7 @@ export const assistantStore = createAssistantStore({
   settings: desktopSettings,
   credentials: desktopCredentials,
   actions: desktopActions,
+  conversation: desktopConversation,
 })
 
 export function useAssistantStore<T>(selector: (state: AssistantStoreState) => T): T {

@@ -9,6 +9,7 @@ import type {
   ActionService,
   AudioCaptureService,
   CaptureSession,
+  ConversationService,
   CredentialsService,
   RecordedAudio,
   SettingsService,
@@ -89,6 +90,9 @@ function harness() {
     ok: true,
     message: 'Opened example.com in your browser.',
   })
+  const conversation = vi
+    .fn<ConversationService['respond']>()
+    .mockResolvedValue({ ok: true, text: 'A conversational answer.' })
   const services: AssistantServices = {
     capture: { start: startCapture },
     encoder: { encode: vi.fn().mockResolvedValue(new Uint8Array(48)) },
@@ -106,6 +110,7 @@ function harness() {
     },
     credentials: { setApiKey, clearApiKey },
     actions: { plan, execute },
+    conversation: { respond: conversation },
     createRequestId: () => REQUEST_ID,
   }
   const store = createAssistantStore(services)
@@ -126,6 +131,7 @@ function harness() {
     clearApiKey,
     plan,
     execute,
+    conversation,
   }
 }
 
@@ -141,8 +147,8 @@ describe('assistant request lifecycle', () => {
     expect(stop).toHaveBeenCalledOnce()
     expect(transcribe).toHaveBeenCalledWith(expect.objectContaining({ requestId: REQUEST_ID }))
     expect(store.getState().transcript).toBe('Open VS Code')
-    expect(store.getState().response).toBe('I heard: Open VS Code')
-    expect(speak).toHaveBeenCalledWith('I heard: Open VS Code')
+    expect(store.getState().response).toBe('A conversational answer.')
+    expect(speak).toHaveBeenCalledWith('A conversational answer.')
     expect(store.getState().status).toBe('idle')
     expect(store.getState().error).toBeNull()
   })
@@ -257,7 +263,7 @@ describe('assistant request lifecycle', () => {
     await store.getState().finishListening()
 
     expect(store.getState().status).toBe('idle')
-    expect(store.getState().response).toBe('I heard: Open VS Code')
+    expect(store.getState().response).toBe('A conversational answer.')
     expect(speak).not.toHaveBeenCalled()
   })
 

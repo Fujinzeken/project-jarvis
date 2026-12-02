@@ -94,6 +94,10 @@ export type SpeechPlaybackResult =
   | { ok: true }
   | { ok: false; cancelled: boolean; message?: string }
 
+export type ConversationResult =
+  | { ok: true; text: string }
+  | { ok: false; message: string }
+
 export interface JarvisApi {
   getBootstrap(): Promise<Bootstrap>
   transcribe(request: TranscriptionRequest): Promise<TranscriptionResult>
@@ -105,6 +109,7 @@ export interface JarvisApi {
   controlSpeech(requestId: string, action: SpeechControlAction): Promise<boolean>
   planAction(transcript: string): Promise<ActionPlan>
   executeAction(action: AssistantAction): Promise<ActionExecutionResult>
+  respondToConversation(transcript: string): Promise<ConversationResult>
   chooseDirectory(): Promise<string | null>
   onGlobalHold(callback: (phase: GlobalHoldPhase) => void): () => void
   onHotkeyStatus(callback: (status: HotkeyStatus) => void): () => void

@@ -85,6 +85,17 @@ A complete explicit command is treated as authorization to send; missing recipie
 
 After a successful send, Jarvis learns a local alias mapping such as `Alex → Telegram → Alex Example`. A later “Tell Alex…” can use that learned platform without repeating it. Contact memory is stored only in Electron's user-data folder, never in the repository. It is learned from interactions; Jarvis does not silently import messaging histories.
 
+### Conversation and tutoring
+
+Speech that is not a desktop command becomes a conversational answer instead of a canned “I heard” response:
+
+- “Teach me a bit about linked lists.”
+- “Give me one concrete example.”
+- “Go deeper.”
+- “Quiz me.”
+
+The tutor keeps a short-lived, in-memory conversation context: at most 12 turns, expiring after 15 minutes or when Jarvis restarts. It does not persist conversation text or audio. Answers are displayed and spoken through the system voice, with the existing stop/replay controls. Conversational output cannot authorize desktop actions.
+
 ### Research on the web
 
 Ask:
@@ -140,7 +151,7 @@ npm test
 npm run build
 ```
 
-Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, explicit Telegram message parsing, browser-research queries, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, explicit Telegram message parsing, browser-research queries, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries, and [TODO.md](./TODO.md) for the roadmap and remaining MVP gaps.
 

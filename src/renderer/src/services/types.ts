@@ -6,6 +6,7 @@ import type {
 import type {
   ApiKeyUpdateResult,
   Bootstrap,
+  ConversationResult,
   SettingsPatch,
   SettingsUpdateResult,
   TranscriptionRequest,
@@ -69,4 +70,8 @@ export interface CredentialsService {
 export interface ActionService {
   plan(transcript: string): Promise<ActionPlan>
   execute(action: AssistantAction): Promise<ActionExecutionResult>
+}
+
+export interface ConversationService {
+  respond(transcript: string): Promise<ConversationResult>
 }

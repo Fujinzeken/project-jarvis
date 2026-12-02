@@ -22,6 +22,7 @@ import type {
   AudioCaptureService,
   AudioEncoderService,
   CaptureSession,
+  ConversationService,
   CredentialsService,
   SettingsService,
   SpeechToTextService,
@@ -116,6 +117,7 @@ export interface AssistantServices {
   settings: SettingsService
   credentials: CredentialsService
   actions: ActionService
+  conversation: ConversationService
   createRequestId?: () => string
 }
 
@@ -391,7 +393,13 @@ export function createAssistantStore(services: AssistantServices) {
           } else if (plan.kind === 'unsupported') {
             response = plan.message
           } else {
-            response = `I heard: ${transcript}`
+            const conversation = await services.conversation.respond(transcript)
+            if (operation !== activeOperation) return
+            if (!conversation.ok) {
+              fail(conversation.message)
+              return
+            }
+            response = conversation.text
           }
 
           set({ response, error: null, notice: null })
