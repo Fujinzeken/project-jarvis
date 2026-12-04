@@ -65,12 +65,41 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       type: z.literal('send_agent_prompt'),
       agent: z.literal('opencode'),
       prompt: z.string().trim().min(1).max(4_000),
+      clearDraft: z.boolean().optional(),
     })
     .strict(),
   z
     .object({
       type: z.literal('read_agent_response'),
       agent: z.literal('opencode'),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('read_agent_status'),
+      agent: z.literal('opencode'),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('open_agent_session'),
+      agent: z.literal('opencode'),
+      session: z.string().trim().min(1).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('open_agent_project'),
+      agent: z.literal('opencode'),
+      project: z.string().trim().min(1).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('select_agent_option'),
+      agent: z.literal('opencode'),
+      option: z.string().trim().min(1).max(500),
+      clearDraft: z.boolean().optional(),
     })
     .strict(),
   z

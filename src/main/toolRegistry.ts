@@ -180,6 +180,115 @@ export class ToolRegistry {
       },
     ],
     [
+      'read_agent_status',
+      {
+        name: 'read_agent_status',
+        description: 'Read the active OpenCode project, session and working state.',
+        parameters: objectParameters({}),
+        risk: 'low',
+        plannerExposed: true,
+        build(input) {
+          return z.object({}).strict().safeParse(input).success
+            ? parseAction({ type: 'read_agent_status', agent: 'opencode' })
+            : null
+        },
+        summarize() {
+          return 'Read the OpenCode status'
+        },
+      },
+    ],
+    [
+      'open_agent_session',
+      {
+        name: 'open_agent_session',
+        description: 'Switch OpenCode to a named session.',
+        parameters: objectParameters({
+          session: { type: 'string', description: 'Visible OpenCode session title.' },
+        }),
+        risk: 'low',
+        plannerExposed: false,
+        build(input) {
+          const parsed = z
+            .object({ session: z.string().trim().min(1).max(200) })
+            .strict()
+            .safeParse(input)
+          return parsed.success
+            ? parseAction({
+                type: 'open_agent_session',
+                agent: 'opencode',
+                session: parsed.data.session,
+              })
+            : null
+        },
+        summarize(action) {
+          return action.type === 'open_agent_session'
+            ? `Open the OpenCode session “${action.session}”`
+            : 'Open an OpenCode session'
+        },
+      },
+    ],
+    [
+      'open_agent_project',
+      {
+        name: 'open_agent_project',
+        description: 'Select a project in the OpenCode Home view.',
+        parameters: objectParameters({
+          project: { type: 'string', description: 'Visible OpenCode project name.' },
+        }),
+        risk: 'low',
+        plannerExposed: false,
+        build(input) {
+          const parsed = z
+            .object({ project: z.string().trim().min(1).max(200) })
+            .strict()
+            .safeParse(input)
+          return parsed.success
+            ? parseAction({
+                type: 'open_agent_project',
+                agent: 'opencode',
+                project: parsed.data.project,
+              })
+            : null
+        },
+        summarize(action) {
+          return action.type === 'open_agent_project'
+            ? `Select the OpenCode project “${action.project}”`
+            : 'Open an OpenCode project'
+        },
+      },
+    ],
+    [
+      'select_agent_option',
+      {
+        name: 'select_agent_option',
+        description:
+          'Choose an option from the latest OpenCode agent message and send it as the next prompt.',
+        parameters: objectParameters({
+          option: { type: 'string', description: 'Option number, letter or text.' },
+        }),
+        risk: 'high',
+        plannerExposed: false,
+        build(input) {
+          const parsed = z
+            .object({ option: z.string().trim().min(1).max(500) })
+            .strict()
+            .safeParse(input)
+          return parsed.success
+            ? parseAction({
+                type: 'select_agent_option',
+                agent: 'opencode',
+                option: parsed.data.option,
+              })
+            : null
+        },
+        summarize(action) {
+          return action.type === 'select_agent_option'
+            ? `Choose option “${action.option}” in OpenCode`
+            : 'Choose an OpenCode option'
+        },
+      },
+    ],
+    [
       'open_path',
       {
         name: 'open_path',

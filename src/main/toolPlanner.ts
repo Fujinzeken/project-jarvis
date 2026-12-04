@@ -61,7 +61,14 @@ function actionArguments(action: AssistantAction): Record<string, unknown> {
     case 'research_web':
       return { query: action.query }
     case 'read_agent_response':
+    case 'read_agent_status':
       return {}
+    case 'open_agent_session':
+      return { session: action.session }
+    case 'open_agent_project':
+      return { project: action.project }
+    case 'select_agent_option':
+      return { option: action.option, clear_draft: action.clearDraft }
     case 'open_path':
       return { path: action.path }
     case 'send_message':
@@ -71,7 +78,7 @@ function actionArguments(action: AssistantAction): Record<string, unknown> {
         message: action.message,
       }
     case 'send_agent_prompt':
-      return { prompt: action.prompt }
+      return { prompt: action.prompt, clear_draft: action.clearDraft }
   }
 }
 

@@ -112,6 +112,18 @@ function cleanMessage(value: string): string {
   return value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
 }
 
+function cleanAgentTarget(value: string): string {
+  return value
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/[.?!]+$/, '')
+    .trim()
+}
+
+function cleanAgentPrompt(value: string): string {
+  return value.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
+}
+
 export interface ParsedMessageCommand {
   recipient: string
   message: string | null
@@ -205,6 +217,105 @@ export function parseCodingAgentCommand(transcript: string): ActionPlan | null {
     }
   }
 
+  if (
+    /^(?:what|which)\s+(?:is|was)?\s*(?:the\s+)?(?:coding agent|opencode)\s+(?:working\s+on|doing|session|project)\b/i.test(
+      text,
+    ) ||
+    /^(?:read|check|show)\s+(?:the\s+)?(?:coding agent|opencode)\s+(?:status|session|project)\b/i.test(
+      text,
+    ) ||
+    /^where\s+is\s+(?:the\s+)?(?:coding agent|opencode)\b/i.test(text)
+  ) {
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'read_agent_status', agent: 'opencode' },
+        summary: 'Read the OpenCode status',
+      },
+    }
+  }
+
+  const projectPatterns = [
+    /^(?:open|switch(?:\s+to)?|go\s+to)\s+(?:the\s+)?(?:opencode\s+)?project\s+(?:called\s+|named\s+)?(.+?)(?:\s+in\s+opencode)?$/i,
+    /^(?:open|switch(?:\s+to)?|go\s+to)\s+(?:the\s+)?(.+?)\s+project\s+in\s+opencode$/i,
+    /^(?:open|switch(?:\s+to)?)\s+(?:the\s+)?opencode\s+project\s+(?:called\s+|named\s+)?(.+)$/i,
+  ]
+  for (const pattern of projectPatterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const project = cleanAgentTarget(match[1])
+    if (!project) continue
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_agent_project', agent: 'opencode', project },
+        summary: `Select the OpenCode project “${project}”`,
+      },
+    }
+  }
+
+  const sessionPatterns = [
+    /^(?:open|switch(?:\s+to)?|go\s+to)\s+(?:the\s+)?(?:opencode\s+)?session\s+(?:called\s+|named\s+)?(.+?)(?:\s+in\s+opencode)?$/i,
+    /^(?:open|switch(?:\s+to)?|go\s+to)\s+(?:the\s+)?(.+?)\s+session\s+in\s+opencode$/i,
+    /^(?:open|switch(?:\s+to)?)\s+(?:the\s+)?opencode\s+session\s+(?:called\s+|named\s+)?(.+)$/i,
+    /^(?:switch|go)\s+opencode\s+to\s+(?:the\s+)?session\s+(?:called\s+|named\s+)?(.+)$/i,
+  ]
+  for (const pattern of sessionPatterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const session = cleanAgentTarget(match[1])
+    if (!session) continue
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_agent_session', agent: 'opencode', session },
+        summary: `Open the OpenCode session “${session}”`,
+      },
+    }
+  }
+
+  const clearDraftPrefix =
+    /^(?:clear|replace|overwrite)\s+(?:the\s+)?(?:draft|composer|prompt)\s+(?:in\s+opencode\s+)?and\s+/i
+  const optionText = text.replace(clearDraftPrefix, '')
+  const clearDraft = optionText !== text
+  const optionPatterns = [
+    /^(?:choose|select|pick|go\s+with)\s+option\s+(.+?)(?:\s+in\s+opencode)?$/i,
+    /^(?:choose|select|pick)\s+the\s+(.+?)\s+option(?:\s+in\s+opencode)?$/i,
+    /^(?:choose|select|pick)\s+(?:the\s+)?(first|second|third|fourth|fifth|sixth|one|two|three|four|five|six|[a-f]|\d+)(?:\s+(?:one|option))?(?:\s+in\s+opencode)?$/i,
+  ]
+  for (const pattern of optionPatterns) {
+    const match = optionText.match(pattern)
+    if (!match) continue
+    const option = cleanAgentTarget(match[1])
+    if (!option) continue
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'select_agent_option', agent: 'opencode', option, clearDraft },
+        summary: `Choose option “${option}” in OpenCode`,
+      },
+    }
+  }
+
+  const clearDraftSendPatterns = [
+    /^(?:clear|replace|overwrite)\s+(?:the\s+)?(?:draft|composer|prompt)\s+(?:in\s+opencode\s+)?and\s+(?:send|pass|give)\s+(?:this|that|the following)\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s*[:,]?\s*(.+)$/i,
+    /^(?:clear|replace|overwrite)\s+(?:the\s+)?(?:draft|composer|prompt)\s+and\s+(?:tell|ask)\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s+(?:to\s+)?(.+)$/i,
+    /^send\s+(?:this|that)\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s+replacing\s+(?:the\s+)?draft\s*[:,]?\s*(.+)$/i,
+  ]
+  for (const pattern of clearDraftSendPatterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const prompt = cleanAgentPrompt(match[1])
+    if (!prompt) continue
+    return {
+      kind: 'action',
+      proposal: {
+        action: { type: 'send_agent_prompt', agent: 'opencode', prompt, clearDraft: true },
+        summary: 'Clear the OpenCode draft and send a prompt',
+      },
+    }
+  }
+
   const patterns = [
     /^(?:send|pass|give)\s+(?:this|that|the following)\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s*[:,]?\s*(.+)$/i,
     /^send\s+to\s+(?:my\s+|the\s+)?(?:coding agent|opencode)\s*[:,]?\s*(.+)$/i,
@@ -213,7 +324,7 @@ export function parseCodingAgentCommand(transcript: string): ActionPlan | null {
   for (const pattern of patterns) {
     const match = text.match(pattern)
     if (!match) continue
-    const prompt = match[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
+    const prompt = cleanAgentPrompt(match[1])
     if (!prompt) continue
     return {
       kind: 'action',
@@ -479,6 +590,43 @@ export class ActionRegistry {
       },
     ],
     [
+      'read_agent_status',
+      {
+        type: 'read_agent_status',
+        label: 'Read OpenCode status',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'read_agent_status'),
+      },
+    ],
+    [
+      'open_agent_session',
+      {
+        type: 'open_agent_session',
+        label: 'Open OpenCode session',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'open_agent_session'),
+      },
+    ],
+    [
+      'open_agent_project',
+      {
+        type: 'open_agent_project',
+        label: 'Open OpenCode project',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'open_agent_project'),
+      },
+    ],
+    [
+      'select_agent_option',
+      {
+        type: 'select_agent_option',
+        label: 'Choose OpenCode option',
+        risk: 'high',
+        explicitIntentOnly: true,
+        validate: (input) => parseActionOfType(input, 'select_agent_option'),
+      },
+    ],
+    [
       'open_path',
       {
         type: 'open_path',
@@ -559,9 +707,25 @@ export interface WebResearcher {
   research(query: string): Promise<string>
 }
 
+export interface CodingAgentStatus {
+  project: string
+  session: string
+  draft: string
+  working: boolean
+}
+
+export interface CodingAgentTarget {
+  project: string
+  session: string
+}
+
 export interface CodingAgentBridge {
-  sendPrompt(prompt: string): Promise<void>
+  sendPrompt(prompt: string, options?: { clearDraft?: boolean }): Promise<void>
   readLatestResponse(): Promise<string>
+  getStatus?(): Promise<CodingAgentStatus>
+  openSession?(session: string): Promise<CodingAgentTarget>
+  openProject?(project: string): Promise<{ project: string }>
+  selectOption?(option: string, options?: { clearDraft?: boolean }): Promise<string>
 }
 
 export class ActionService {
@@ -759,7 +923,11 @@ export class ActionService {
       }
     }
 
-    if (action.type === 'send_message' || action.type === 'send_agent_prompt') {
+    if (
+      action.type === 'send_message' ||
+      action.type === 'send_agent_prompt' ||
+      action.type === 'select_agent_option'
+    ) {
       return {
         kind: 'unsupported',
         message: 'That action needs an explicit command with the recipient and content.',
@@ -916,14 +1084,76 @@ export class ActionService {
       }
     }
 
-    if (action.type === 'send_agent_prompt' || action.type === 'read_agent_response') {
+    if (
+      action.type === 'send_agent_prompt' ||
+      action.type === 'read_agent_response' ||
+      action.type === 'read_agent_status' ||
+      action.type === 'open_agent_session' ||
+      action.type === 'open_agent_project' ||
+      action.type === 'select_agent_option'
+    ) {
       if (!this.codingAgent) return { ok: false, message: 'The OpenCode bridge is unavailable.' }
       try {
         if (action.type === 'send_agent_prompt') {
-          await this.codingAgent.sendPrompt(action.prompt)
-          return { ok: true, message: 'Prompt sent to OpenCode.' }
+          if (action.clearDraft) {
+            await this.codingAgent.sendPrompt(action.prompt, { clearDraft: true })
+          } else {
+            await this.codingAgent.sendPrompt(action.prompt)
+          }
+          return {
+            ok: true,
+            message: action.clearDraft
+              ? 'Cleared the OpenCode draft and sent the prompt.'
+              : 'Prompt sent to OpenCode.',
+          }
         }
-        return { ok: true, message: await this.codingAgent.readLatestResponse() }
+
+        if (action.type === 'read_agent_response') {
+          return { ok: true, message: await this.codingAgent.readLatestResponse() }
+        }
+
+        if (action.type === 'read_agent_status') {
+          if (!this.codingAgent.getStatus) {
+            return { ok: false, message: 'OpenCode status reading is unavailable.' }
+          }
+          const status = await this.codingAgent.getStatus()
+          const project = status.project ? `the ${status.project} project` : 'an OpenCode project'
+          const draft = status.draft ? ' There is an unsent draft.' : ''
+          return {
+            ok: true,
+            message: `OpenCode is ${status.working ? 'working' : 'idle'} on ${project} in the “${status.session}” session.${draft}`,
+          }
+        }
+
+        if (action.type === 'open_agent_session') {
+          if (!this.codingAgent.openSession) {
+            return { ok: false, message: 'OpenCode session switching is unavailable.' }
+          }
+          const target = await this.codingAgent.openSession(action.session)
+          const project = target.project ? ` in the ${target.project} project` : ''
+          return {
+            ok: true,
+            message: `Switched OpenCode to the “${target.session}” session${project}.`,
+          }
+        }
+
+        if (action.type === 'open_agent_project') {
+          if (!this.codingAgent.openProject) {
+            return { ok: false, message: 'OpenCode project switching is unavailable.' }
+          }
+          const target = await this.codingAgent.openProject(action.project)
+          return { ok: true, message: `Opened the ${target.project} project in OpenCode.` }
+        }
+
+        if (!this.codingAgent.selectOption) {
+          return { ok: false, message: 'OpenCode option selection is unavailable.' }
+        }
+        return {
+          ok: true,
+          message: action.clearDraft
+            ? await this.codingAgent.selectOption(action.option, { clearDraft: true })
+            : await this.codingAgent.selectOption(action.option),
+        }
       } catch (error) {
         return {
           ok: false,

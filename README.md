@@ -116,16 +116,26 @@ A bounded follow-up loop can continue a request that contains conjunctions such 
 
 ### OpenCode coding-agent bridge
 
-Jarvis can work with the **currently open OpenCode session**:
+Jarvis can read and drive the already-authenticated OpenCode desktop app through Windows UI Automation—no separate login or API key for OpenCode itself:
 
+- “What is OpenCode working on?”
+- “Open the Jarvis project in OpenCode.”
+- “Open the Markdown document review session in OpenCode.”
 - “Tell OpenCode to add an export button.”
 - “Send this to my coding agent: add a loading state.”
+- “Clear the draft and send this to OpenCode: add the tests.”
 - “Read the coding agent’s response.”
-- “What did OpenCode say?”
+- “Choose option two in OpenCode.”
 
-The bridge locates OpenCode’s real `Prompt` composer through Windows UI Automation. It refuses to overwrite an existing draft, inserts the exact prompt, invokes the Send button, and verifies the composer cleared before reporting success. Reading extracts the visible chat through accessibility and summarizes the latest agent response/options with `gpt-6-luna`; that summary is added to the in-memory conversation context so follow-up questions can discuss it.
+**Project and session targeting** reads the active project and session title, switches through OpenCode’s own Home and Search sessions views, and verifies the resulting active session/project before claiming success. Opening a project prefers that project’s most recent session; if it has none, Jarvis can create a new session from the project row. Project and session switching work without bringing OpenCode to the foreground.
 
-Current limitation: this slice operates on the active OpenCode session. Automatically opening or switching an OpenCode project is not implemented yet, and Claude Code/Cline adapters are still pending.
+**Sending** uses OpenCode’s real `Prompt` composer. Empty composers may contain an invisible zero-width placeholder; Jarvis treats that as empty. If a real draft exists, Jarvis refuses to overwrite it and asks for an explicit “clear the draft and send…” command. The prompt is pasted through the clipboard so OpenCode’s own input handlers see it, then the Send button is invoked and the composer is checked again. Only after the composer clears does Jarvis report success.
+
+**Reading** extracts the visible chat through accessibility and summarizes the latest agent response/options with `gpt-6-luna`; that summary is added to the in-memory conversation context so follow-up questions can discuss it.
+
+**Option selection** reads the latest numbered, lettered or bulleted option list, resolves “first/second”, “A/B”, a number or matching text, and sends the chosen option as the next OpenCode prompt. It fails closed if no option list is visible or the choice is ambiguous. Submitting an option is treated as an explicit high-risk action.
+
+Current limitation: the session switcher uses OpenCode’s visible recent-session list. A session that is not in that list must be opened manually. Claude Code and Cline adapters are still pending.
 
 ### Conversation and tutoring
 
@@ -193,7 +203,7 @@ npm test
 npm run build
 ```
 
-Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, structured tool definitions and hidden-tool rejection, tool-call parsing, bounded follow-up history, onboarding migration, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode prompt/read commands, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, structured tool definitions and hidden-tool rejection, tool-call parsing, bounded follow-up history, onboarding migration, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode status/project/session/option commands, draft refusal and explicit draft replacement, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. OpenCode status, project/session switching, draft refusal and clear-and-send were verified live against the running desktop app; the test prompt asked the agent to reply “OK” without modifying files. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries, and [TODO.md](./TODO.md) for the roadmap and remaining MVP gaps.
 

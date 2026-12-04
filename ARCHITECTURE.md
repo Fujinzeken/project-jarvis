@@ -48,7 +48,7 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 `ToolRegistry` is the single capability catalog. A tool definition carries its model-facing name/description/JSON schema, risk tier, platform list, executor proposal builder and spoken summary. `OpenAiToolPlanner` sends those definitions to `gpt-6-luna` and accepts at most one structured function call per turn. The model never receives code execution, shell access or arbitrary file APIs.
 
-Only low-risk, fully resolvable tools are exposed for autonomous selection: URL opening, project/terminal opening, app launch/focus, web research and reading the active OpenCode response. Messaging, explicit coding-agent prompts and generic path opening are registered but hidden from the planner; they require a complete explicit user command or a prior validated file-search result.
+Only low-risk, fully resolvable tools are exposed for autonomous selection: URL opening, project/terminal opening, app launch/focus, web research, reading the active OpenCode response and reading OpenCode status. Messaging, explicit coding-agent prompts, project/session switching and generic path opening are registered but hidden from the planner; they require a complete explicit user command or a prior validated file-search result.
 
 After an action completes, a bounded follow-up may run when the transcript contains conjunction wording such as “and then”, “also” or “and open…”. The planner receives the original request plus synthetic assistant/tool-call messages containing each completed step and its result. The loop allows at most three steps, rejects duplicate and hidden tools, revalidates every proposal, and stops on the first failure. This is intentionally narrower than an unrestricted autonomous agent.
 
@@ -58,7 +58,16 @@ After an action completes, a bounded follow-up may run when the transcript conta
 
 ### OpenCode coding-agent bridge
 
-The first coding-agent adapter targets the active OpenCode desktop session through Windows UI Automation. It locates the visible control named `Prompt`, refuses to overwrite a non-empty draft, inserts the exact prompt through `ValuePattern`, invokes the visible `Send` button, and verifies the composer cleared before claiming success. Reading selects the largest visible chat document, extracts its accessibility text, and asks `gpt-6-luna` to isolate/summarize the latest coding-agent response and any options. That summary is added to the in-memory conversation context. Project switching inside OpenCode and VS Code webview agents are not implemented yet.
+The OpenCode adapter uses Windows UI Automation against the running Electron app. It has six worker modes:
+
+- `status` reads the active session title, the project button beside it, the composer value and whether a Stop/background-work control is visible.
+- `open-session` invokes OpenCode’s `Search sessions` palette and selects a matching visible session row, then verifies the active session title. It does not require foreground focus.
+- `open-project` opens Home, prefers the project’s most recent session row and verifies the active project; if the project has no visible session it selects the project row and creates a session from that row’s `New session` button.
+- `read` extracts the largest visible chat document through `TextPattern`.
+- `send` refuses to overwrite a non-empty draft unless the action explicitly carries `clearDraft`. Empty composers may contain a zero-width placeholder; the bridge treats that as empty. It focuses OpenCode, pastes the prompt through the clipboard so the app’s input handlers update React state, invokes the Send button (or presses Enter), and verifies the composer cleared.
+- `open-session`/`open-project` run without foreground stealing; `send` uses `WScript.Shell.AppActivate` with a synthetic-Alt fallback for the Windows foreground lock.
+
+Reading also asks `gpt-6-luna` to isolate/summarize the latest agent response and options; that summary is added to the in-memory conversation context. Option selection parses the latest numbered/lettered/bulleted list from the visible transcript, resolves ordinals, letters or matching text, and sends the chosen option through the same verified send path. Ambiguous or missing option lists fail closed. Claude Code and Cline adapters are still pending.
 
 ### Conversational tutor
 

@@ -694,8 +694,15 @@ export function App() {
                   <code>{lastAction.action.query}</code>
                 ) : lastAction.action.type === 'send_agent_prompt' ? (
                   <code>OpenCode · prompt</code>
-                ) : lastAction.action.type === 'read_agent_response' ? (
+                ) : lastAction.action.type === 'read_agent_response' ||
+                  lastAction.action.type === 'read_agent_status' ? (
                   <code>OpenCode</code>
+                ) : lastAction.action.type === 'open_agent_session' ? (
+                  <code>{lastAction.action.session}</code>
+                ) : lastAction.action.type === 'open_agent_project' ? (
+                  <code>{lastAction.action.project}</code>
+                ) : lastAction.action.type === 'select_agent_option' ? (
+                  <code>{lastAction.action.option}</code>
                 ) : lastAction.action.type === 'open_path' ? (
                   <code>{lastAction.action.path}</code>
                 ) : 'projectName' in lastAction.action ? (

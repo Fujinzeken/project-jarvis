@@ -425,6 +425,20 @@ describe('OpenCode bridge', () => {
   const codingAgent: CodingAgentBridge = {
     sendPrompt: vi.fn().mockResolvedValue(undefined),
     readLatestResponse: vi.fn().mockResolvedValue('The agent asks whether to use option A or B.'),
+    getStatus: vi.fn().mockResolvedValue({
+      project: 'jarvis',
+      session: 'Markdown document review',
+      draft: '',
+      working: true,
+    }),
+    openSession: vi.fn().mockResolvedValue({
+      project: 'jarvis',
+      session: 'Markdown document review',
+    }),
+    openProject: vi.fn().mockResolvedValue({ project: 'jarvis' }),
+    selectOption: vi
+      .fn()
+      .mockResolvedValue('Selected option 2 (“Keep the fixed backoff”) in OpenCode.'),
   }
 
   it('parses explicit prompt and read commands', () => {
@@ -443,6 +457,57 @@ describe('OpenCode bridge', () => {
     expect(parseCodingAgentCommand("Read the coding agent's response.")).toMatchObject({
       kind: 'action',
       proposal: { action: { type: 'read_agent_response', agent: 'opencode' } },
+    })
+  })
+
+  it('parses OpenCode status, project and session targeting', () => {
+    expect(parseCodingAgentCommand('What is OpenCode working on?')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'read_agent_status', agent: 'opencode' } },
+    })
+    expect(parseCodingAgentCommand('Open the Jarvis project in OpenCode')).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_agent_project', agent: 'opencode', project: 'Jarvis' },
+      },
+    })
+    expect(
+      parseCodingAgentCommand('Open the Markdown document review session in OpenCode'),
+    ).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: {
+          type: 'open_agent_session',
+          agent: 'opencode',
+          session: 'Markdown document review',
+        },
+      },
+    })
+  })
+
+  it('parses option choices and explicit draft replacement', () => {
+    expect(parseCodingAgentCommand('Choose option two in OpenCode')).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'select_agent_option', agent: 'opencode', option: 'two' },
+      },
+    })
+    expect(parseCodingAgentCommand('Select the second option')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'select_agent_option', option: 'second' } },
+    })
+    expect(
+      parseCodingAgentCommand('Clear the draft and send this to OpenCode: add tests'),
+    ).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: {
+          type: 'send_agent_prompt',
+          agent: 'opencode',
+          prompt: 'add tests',
+          clearDraft: true,
+        },
+      },
     })
   })
 
@@ -478,6 +543,84 @@ describe('OpenCode bridge', () => {
       message: 'The agent asks whether to use option A or B.',
     })
     expect(codingAgent.readLatestResponse).toHaveBeenCalled()
+
+    await expect(
+      service.execute({
+        type: 'send_agent_prompt',
+        agent: 'opencode',
+        prompt: 'Add a test.',
+        clearDraft: true,
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Cleared the OpenCode draft and sent the prompt.',
+    })
+    expect(codingAgent.sendPrompt).toHaveBeenCalledWith('Add a test.', { clearDraft: true })
+  })
+
+  it('reads status and switches project, session and option through the bridge', async () => {
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      codingAgent,
+    )
+
+    await expect(
+      service.execute({ type: 'read_agent_status', agent: 'opencode' }),
+    ).resolves.toEqual({
+      ok: true,
+      message:
+        'OpenCode is working on the jarvis project in the “Markdown document review” session.',
+    })
+    expect(codingAgent.getStatus).toHaveBeenCalled()
+
+    await expect(
+      service.execute({
+        type: 'open_agent_session',
+        agent: 'opencode',
+        session: 'Markdown document review',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Switched OpenCode to the “Markdown document review” session in the jarvis project.',
+    })
+    expect(codingAgent.openSession).toHaveBeenCalledWith('Markdown document review')
+
+    await expect(
+      service.execute({ type: 'open_agent_project', agent: 'opencode', project: 'jarvis' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Opened the jarvis project in OpenCode.',
+    })
+    expect(codingAgent.openProject).toHaveBeenCalledWith('jarvis')
+
+    await expect(
+      service.execute({ type: 'select_agent_option', agent: 'opencode', option: 'two' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Selected option 2 (“Keep the fixed backoff”) in OpenCode.',
+    })
+    expect(codingAgent.selectOption).toHaveBeenCalledWith('two')
+
+    await expect(
+      service.execute({
+        type: 'select_agent_option',
+        agent: 'opencode',
+        option: 'two',
+        clearDraft: true,
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'Selected option 2 (“Keep the fixed backoff”) in OpenCode.',
+    })
+    expect(codingAgent.selectOption).toHaveBeenCalledWith('two', { clearDraft: true })
   })
 })
 

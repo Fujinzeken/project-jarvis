@@ -17,11 +17,15 @@ describe('tool registry', () => {
         'focus_app',
         'research_web',
         'read_agent_response',
+        'read_agent_status',
       ]),
     )
     expect(names).not.toContain('send_message')
     expect(names).not.toContain('send_agent_prompt')
     expect(names).not.toContain('open_path')
+    expect(names).not.toContain('open_agent_session')
+    expect(names).not.toContain('open_agent_project')
+    expect(names).not.toContain('select_agent_option')
   })
 
   it('normalizes tool arguments with the shared URL safety rules', () => {

@@ -4,15 +4,49 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { z } from 'zod'
 
+import { extractOptions, resolveOption } from './agentOptions'
+
 const bridgeResultSchema = z.union([
-  z.object({ ok: z.literal(true), textBase64: z.string().optional() }),
-  z.object({ ok: z.literal(false), message: z.string() }),
+  z.object({
+    ok: z.literal(true),
+    textBase64: z.string().optional(),
+    session: z.string().optional(),
+    project: z.string().optional(),
+    draft: z.string().optional(),
+    working: z.boolean().optional(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    message: z.string(),
+    code: z.enum(['draft', 'not_found', 'ambiguous', 'verification']).optional(),
+    candidates: z.array(z.string()).optional(),
+  }),
 ])
 const chatResponseSchema = z.object({
   choices: z
     .array(z.object({ message: z.object({ content: z.string().nullable() }) }))
     .min(1),
 })
+
+export interface CodingAgentStatus {
+  project: string
+  session: string
+  draft: string
+  working: boolean
+}
+
+export interface CodingAgentTarget {
+  project: string
+  session: string
+}
+
+type BridgeResult = z.infer<typeof bridgeResultSchema>
+
+function bridgeError(result: Extract<BridgeResult, { ok: false }>): string {
+  return result.candidates?.length
+    ? `${result.message} ${result.candidates.join('; ')}`
+    : result.message
+}
 
 export class OpenCodeService {
   constructor(
@@ -21,18 +55,54 @@ export class OpenCodeService {
     private readonly onContext: (text: string) => void = () => undefined,
   ) {}
 
-  async sendPrompt(prompt: string): Promise<void> {
-    const result = await this.run('send', prompt)
-    if (!result.ok) throw new Error(result.message)
+  async sendPrompt(
+    prompt: string,
+    options: { clearDraft?: boolean } = {},
+  ): Promise<void> {
+    const result = await this.run('send', { prompt, clearDraft: options.clearDraft })
+    if (!result.ok) throw new Error(bridgeError(result))
+  }
+
+  async getStatus(): Promise<CodingAgentStatus> {
+    const result = await this.run('status')
+    if (!result.ok) throw new Error(bridgeError(result))
+    if (!result.session) throw new Error('OpenCode does not have an active session.')
+    return {
+      project: result.project ?? '',
+      session: result.session,
+      draft: result.draft ?? '',
+      working: result.working ?? false,
+    }
+  }
+
+  async openSession(session: string): Promise<CodingAgentTarget> {
+    const result = await this.run('open-session', { query: session })
+    if (!result.ok) throw new Error(bridgeError(result))
+    return { project: result.project ?? '', session: result.session ?? session }
+  }
+
+  async openProject(project: string): Promise<{ project: string }> {
+    const result = await this.run('open-project', { query: project })
+    if (!result.ok) throw new Error(bridgeError(result))
+    return { project: result.project ?? project }
+  }
+
+  async selectOption(
+    option: string,
+    options: { clearDraft?: boolean } = {},
+  ): Promise<string> {
+    const text = await this.readVisibleText()
+    const choices = extractOptions(text)
+    const resolved = resolveOption(option, choices)
+    await this.sendPrompt(resolved.sendText, { clearDraft: options.clearDraft })
+    const label = resolved.option.label
+    return label
+      ? `Selected option ${label} (“${resolved.option.text}”) in OpenCode.`
+      : `Selected “${resolved.option.text}” in OpenCode.`
   }
 
   async readLatestResponse(): Promise<string> {
-    const result = await this.run('read')
-    if (!result.ok) throw new Error(result.message)
-    if (!result.textBase64) throw new Error('OpenCode returned no readable conversation text.')
-
-    const visibleText = Buffer.from(result.textBase64, 'base64').toString('utf8').trim()
-    if (!visibleText) throw new Error('OpenCode conversation text is empty.')
+    const visibleText = await this.readVisibleText()
 
     const apiKey = this.getApiKey()
     if (!apiKey) {
@@ -74,10 +144,29 @@ export class OpenCodeService {
     return summary
   }
 
-  private async run(mode: 'read' | 'send', prompt = ''): Promise<z.infer<typeof bridgeResultSchema>> {
+  private async readVisibleText(): Promise<string> {
+    const result = await this.run('read')
+    if (!result.ok) throw new Error(bridgeError(result))
+    if (!result.textBase64) throw new Error('OpenCode returned no readable conversation text.')
+
+    const visibleText = Buffer.from(result.textBase64, 'base64').toString('utf8').trim()
+    if (!visibleText) throw new Error('OpenCode conversation text is empty.')
+    return visibleText
+  }
+
+  private async run(
+    mode: 'read' | 'send' | 'status' | 'open-session' | 'open-project',
+    options: { prompt?: string; query?: string; clearDraft?: boolean } = {},
+  ): Promise<BridgeResult> {
     const scriptPath = join(app.getAppPath(), 'resources', 'windows', 'opencode-bridge.ps1')
     const args = ['-Mode', mode]
-    if (mode === 'send') args.push('-MessageBase64', Buffer.from(prompt, 'utf8').toString('base64'))
+    if (options.prompt !== undefined) {
+      args.push('-MessageBase64', Buffer.from(options.prompt, 'utf8').toString('base64'))
+    }
+    if (options.query !== undefined) {
+      args.push('-QueryBase64', Buffer.from(options.query, 'utf8').toString('base64'))
+    }
+    if (options.clearDraft) args.push('-ClearDraft')
 
     const output = await new Promise<string>((resolve, reject) => {
       const child = spawn(

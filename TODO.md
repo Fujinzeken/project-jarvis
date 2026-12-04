@@ -67,7 +67,7 @@ Legend:
 
 - [x] Workflow 1: open a project in VS Code
 - [x] Workflow 2: open a terminal in a project without running a command
-- [ ] Workflow 3: dictate an idea into a coding agent (generic text handoff is missing)
+- [x] Workflow 3: dictate an idea into OpenCode through the verified composer handoff
 - [x] Workflow 4: display and speak a response with stop/replay
 
 ### MVP acceptance criteria
@@ -121,19 +121,24 @@ Legend:
   - Send only on explicit intent
   - Read the latest response
   - Select an option
-- [~] OpenCode adapter for the active session
+- [x] OpenCode adapter
   - [x] Locate and verify the Prompt composer
   - [x] Refuse to overwrite existing drafts
+  - [x] Treat the invisible zero-width composer placeholder as empty
   - [x] Send explicit prompts and verify the composer cleared
+  - [x] Clear-and-send after an explicit draft-replacement command
   - [x] Read the latest response/options through accessibility
+  - [x] Read active project/session/working status
+  - [x] Open/switch projects inside OpenCode with verification
+  - [x] Open/switch visible recent sessions with verification
+  - [x] Submit a selected numbered/lettered/text option through the send path
   - [x] Add the response to short-term conversation context
-  - [ ] Open/switch projects inside OpenCode
-  - [ ] Submit a selected option through a dedicated follow-up flow
+  - [ ] Search the full session history when a session is not in the recent list
 - [ ] Claude Code inside VS Code adapter
 - [ ] Cline inside VS Code adapter
-- [ ] Read agent questions and options through accessibility (OpenCode partial)
+- [x] Read agent questions and options through accessibility (OpenCode)
 - [ ] Add screenshot/vision fallback only where accessibility is insufficient
-- [ ] Discuss options conversationally, then submit the chosen option (discussion context works; selection send pending)
+- [x] Discuss options conversationally, then submit the chosen option
 - [ ] Preserve coding-agent conversation context between voice turns
 
 ## Conversation and tutoring mode

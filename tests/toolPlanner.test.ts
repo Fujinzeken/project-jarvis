@@ -57,7 +57,7 @@ describe('structured tool planner', () => {
     })
 
     const body = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))
-    expect(body.tools).toHaveLength(7)
+    expect(body.tools).toHaveLength(8)
     expect(body.tool_choice).toBe('auto')
     expect(body.parallel_tool_calls).toBe(false)
     expect(body.messages[1]).toEqual({ role: 'user', content: 'Open example dot com' })
