@@ -133,6 +133,8 @@ Legend:
   - [x] Check the active session and open tabs before searching
   - [x] Open/switch visible recent sessions with verification
   - [x] Search the full session history when a session is not in the recent list
+  - [x] Use the authenticated local OpenCode API for focus-free session lookup, send and read
+  - [x] Fail closed when the latest turn has no current option list
   - [x] Submit a selected numbered/lettered/text option through the send path
   - [x] Add the response to short-term conversation context
 - [ ] Claude Code inside VS Code adapter

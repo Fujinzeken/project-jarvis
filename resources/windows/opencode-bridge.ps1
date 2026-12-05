@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('read', 'send', 'status', 'open-session', 'open-project')]
+    [ValidateSet('read', 'send', 'status', 'open-session', 'open-project', 'clear-draft')]
     [string]$Mode,
     [string]$MessageBase64 = '',
     [string]$QueryBase64 = '',
@@ -510,6 +510,19 @@ try {
         if ([string]::IsNullOrWhiteSpace($query)) { throw 'The project name is empty.' }
         $result = Open-Project -Window $window -Process $process -Query $query
         Write-Result $result
+        exit 0
+    }
+
+    if ($Mode -eq 'clear-draft') {
+        $composer = Get-Composer -Window $window
+        if ($null -eq $composer) { throw 'OpenCode prompt composer was not found.' }
+        $valuePattern = $composer.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $valuePattern.SetValue('')
+        Start-Sleep -Milliseconds 250
+        if (-not (Test-EmptyText -Text $valuePattern.Current.Value)) {
+            throw 'OpenCode did not clear the existing draft.'
+        }
+        Write-Result @{ ok = $true }
         exit 0
     }
 

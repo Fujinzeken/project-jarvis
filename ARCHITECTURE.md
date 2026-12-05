@@ -58,16 +58,27 @@ After an action completes, a bounded follow-up may run when the transcript conta
 
 ### OpenCode coding-agent bridge
 
-The OpenCode adapter uses Windows UI Automation against the running Electron app. It has six worker modes:
+The OpenCode adapter is hybrid: the installed desktop app runs an authenticated local service (`opencode-cli.exe serve --service`), and `OpenCodeApi` drives it through the installed `opencode-cli.exe api` command. Windows UI Automation is used for desktop-only concerns such as reading the visible active session, opening a session tab, or creating a project session.
+
+`OpenCodeApi` provides:
+
+- full session and project lists (`GET /api/session`, `GET /api/project`);
+- running-state lookup (`session.active`);
+- focus-free prompt admission (`session.prompt`);
+- latest assistant-message reads (`GET /api/session/:id/message?limit=…&order=desc&type=assistant`).
+
+The desktop bridge retains these modes:
 
 - `status` reads the active session title, the project button beside it, the composer value and whether a Stop/background-work control is visible.
 - `open-session` first checks the active session title, then open tab hyperlinks. If either matches it switches/reports without searching. Otherwise it opens `Search sessions`, selects a visible recent row, or types the requested title into the palette’s focused input and selects the filtered result. It verifies the active session title after switching.
 - `open-project` first checks the active project name and reports it as already active when it matches. Otherwise it opens Home, prefers the project’s most recent session row and verifies the active project; if the project has no visible session it selects the project row and creates a session from that row’s `New session` button.
-- `read` extracts the largest visible chat document through `TextPattern`.
-- `send` refuses to overwrite a non-empty draft unless the action explicitly carries `clearDraft`. Empty composers may contain a zero-width placeholder; the bridge treats that as empty. It focuses OpenCode, pastes the prompt through the clipboard so the app’s input handlers update React state, invokes the Send button (or presses Enter), and verifies the composer cleared.
-- `open-session`/`open-project` run without foreground stealing; `send` uses `WScript.Shell.AppActivate` with a synthetic-Alt fallback for the Windows foreground lock.
+- `read` extracts the largest visible chat document through `TextPattern` as a fallback.
+- `clear-draft` clears the composer via `ValuePattern` without focus.
+- `send` is the fallback path: it refuses to overwrite a non-empty draft unless the action carries `clearDraft`, pastes the prompt through the clipboard, invokes Send/Enter, and verifies the composer cleared.
 
-Reading also asks `gpt-6-luna` to isolate/summarize the latest agent response and options; that summary is added to the in-memory conversation context. Option selection parses the latest numbered/lettered/bulleted list from the visible transcript, resolves ordinals, letters or matching text, and sends the chosen option through the same verified send path. Ambiguous or missing option lists fail closed. Claude Code and Cline adapters are still pending.
+For normal sends and reads, `OpenCodeService` resolves the visible active session title through `status`, maps it to a session ID through the API, and then sends or reads over the API—no focus change. Draft checks still use the visible composer; an explicit `clearDraft` action clears it through `clear-draft` before the API send. If the API is unavailable, the service falls back to the verified UI path. Opening a session that is not already a tab still uses the desktop search view to show it.
+
+Reading also asks `gpt-6-luna` to summarize the latest assistant messages; that summary is added to the in-memory conversation context. Option selection reads only the latest assistant message, requires at least two numbered/lettered/bulleted choices, resolves ordinals, letters or matching text, and sends the chosen option through the API. If the latest turn has no current option list, it fails closed rather than reusing older transcript bullets. Claude Code and Cline adapters are still pending.
 
 ### Conversational tutor
 
