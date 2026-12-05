@@ -717,6 +717,7 @@ export interface CodingAgentStatus {
 export interface CodingAgentTarget {
   project: string
   session: string
+  alreadyOpen?: boolean
 }
 
 export interface CodingAgentBridge {
@@ -724,7 +725,7 @@ export interface CodingAgentBridge {
   readLatestResponse(): Promise<string>
   getStatus?(): Promise<CodingAgentStatus>
   openSession?(session: string): Promise<CodingAgentTarget>
-  openProject?(project: string): Promise<{ project: string }>
+  openProject?(project: string): Promise<{ project: string; alreadyOpen?: boolean }>
   selectOption?(option: string, options?: { clearDraft?: boolean }): Promise<string>
 }
 
@@ -1133,7 +1134,9 @@ export class ActionService {
           const project = target.project ? ` in the ${target.project} project` : ''
           return {
             ok: true,
-            message: `Switched OpenCode to the “${target.session}” session${project}.`,
+            message: target.alreadyOpen
+              ? `The “${target.session}” session is already open${project}.`
+              : `Switched OpenCode to the “${target.session}” session${project}.`,
           }
         }
 
@@ -1142,7 +1145,12 @@ export class ActionService {
             return { ok: false, message: 'OpenCode project switching is unavailable.' }
           }
           const target = await this.codingAgent.openProject(action.project)
-          return { ok: true, message: `Opened the ${target.project} project in OpenCode.` }
+          return {
+            ok: true,
+            message: target.alreadyOpen
+              ? `The ${target.project} project is already active in OpenCode.`
+              : `Opened the ${target.project} project in OpenCode.`,
+          }
         }
 
         if (!this.codingAgent.selectOption) {

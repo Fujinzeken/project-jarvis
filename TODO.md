@@ -130,10 +130,11 @@ Legend:
   - [x] Read the latest response/options through accessibility
   - [x] Read active project/session/working status
   - [x] Open/switch projects inside OpenCode with verification
+  - [x] Check the active session and open tabs before searching
   - [x] Open/switch visible recent sessions with verification
+  - [x] Search the full session history when a session is not in the recent list
   - [x] Submit a selected numbered/lettered/text option through the send path
   - [x] Add the response to short-term conversation context
-  - [ ] Search the full session history when a session is not in the recent list
 - [ ] Claude Code inside VS Code adapter
 - [ ] Cline inside VS Code adapter
 - [x] Read agent questions and options through accessibility (OpenCode)

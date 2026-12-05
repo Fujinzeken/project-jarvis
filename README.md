@@ -127,7 +127,7 @@ Jarvis can read and drive the already-authenticated OpenCode desktop app through
 - “Read the coding agent’s response.”
 - “Choose option two in OpenCode.”
 
-**Project and session targeting** reads the active project and session title, switches through OpenCode’s own Home and Search sessions views, and verifies the resulting active session/project before claiming success. Opening a project prefers that project’s most recent session; if it has none, Jarvis can create a new session from the project row. Project and session switching work without bringing OpenCode to the foreground.
+**Project and session targeting** reads the active project and session title, switches through OpenCode’s own Home and Search sessions views, and verifies the resulting active session/project before claiming success. If the requested session is already active or open in a tab, Jarvis switches to it without searching. A project that is already active is reported as already open. Opening a different project prefers its most recent session; if it has none, Jarvis can create a new session from the project row. Project and tab switching work without bringing OpenCode to the foreground; full-history session search types into OpenCode’s own search palette.
 
 **Sending** uses OpenCode’s real `Prompt` composer. Empty composers may contain an invisible zero-width placeholder; Jarvis treats that as empty. If a real draft exists, Jarvis refuses to overwrite it and asks for an explicit “clear the draft and send…” command. The prompt is pasted through the clipboard so OpenCode’s own input handlers see it, then the Send button is invoked and the composer is checked again. Only after the composer clears does Jarvis report success.
 
@@ -135,7 +135,7 @@ Jarvis can read and drive the already-authenticated OpenCode desktop app through
 
 **Option selection** reads the latest numbered, lettered or bulleted option list, resolves “first/second”, “A/B”, a number or matching text, and sends the chosen option as the next OpenCode prompt. It fails closed if no option list is visible or the choice is ambiguous. Submitting an option is treated as an explicit high-risk action.
 
-Current limitation: the session switcher uses OpenCode’s visible recent-session list. A session that is not in that list must be opened manually. Claude Code and Cline adapters are still pending.
+Session search checks the active session, then open tabs, then the visible recent list, and finally types the requested title into OpenCode’s full-history search palette. Claude Code and Cline adapters are still pending.
 
 ### Conversation and tutoring
 

@@ -212,6 +212,51 @@ function Get-SessionRows {
     })
 }
 
+function Get-VisibleTabs {
+    param($Window)
+    return @(Get-VisibleElements -Window $Window | Where-Object {
+        try {
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and
+            $_.Current.ClassName -like '*flex h-full*' -and
+            $_.Current.Name -notmatch 'Close tab' -and
+            -not [string]::IsNullOrWhiteSpace($_.Current.Name)
+        }
+        catch { $false }
+    })
+}
+
+function Send-TextToFocusedControl {
+    param([string]$Text)
+    $oldClipboard = $null
+    try {
+        if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+            $oldClipboard = [System.Windows.Forms.Clipboard]::GetText()
+        }
+    }
+    catch {
+    }
+
+    try {
+        [System.Windows.Forms.Clipboard]::SetText($Text)
+        [System.Windows.Forms.SendKeys]::SendWait('^a')
+        Start-Sleep -Milliseconds 80
+        [System.Windows.Forms.SendKeys]::SendWait('^v')
+        Start-Sleep -Milliseconds 900
+    }
+    finally {
+        try {
+            if ($null -ne $oldClipboard) {
+                [System.Windows.Forms.Clipboard]::SetText($oldClipboard)
+            }
+            else {
+                [System.Windows.Forms.Clipboard]::Clear()
+            }
+        }
+        catch {
+        }
+    }
+}
+
 function Select-SessionRow {
     param($Window, [string]$Query)
     $rows = Get-SessionRows -Window $Window
@@ -237,6 +282,36 @@ function Select-SessionRow {
 
 function Open-Session {
     param($Window, $Process, [string]$Query)
+
+    # Already active: do not disturb the current session or open a search palette.
+    $title = Get-ActiveSessionElement -Window $Window
+    if ($null -ne $title -and $title.Current.Name -match [regex]::Escape($Query)) {
+        return @{ ok = $true; session = $title.Current.Name; alreadyOpen = $true }
+    }
+
+    # Already open in a tab: switch to that tab instead of searching.
+    $tabs = Get-VisibleTabs -Window $Window
+    $tabMatches = @($tabs | Where-Object {
+        try { $_.Current.Name -match [regex]::Escape($Query) } catch { $false }
+    })
+    if ($tabMatches.Count -eq 1) {
+        Invoke-Control -Element $tabMatches[0]
+        Start-Sleep -Milliseconds 1000
+        $title = Get-ActiveSessionElement -Window $Window
+        if ($null -ne $title -and $title.Current.Name -match [regex]::Escape($Query)) {
+            return @{ ok = $true; session = $title.Current.Name; alreadyOpen = $true }
+        }
+        return @{ ok = $false; code = 'verification'; message = 'OpenCode did not activate the matching tab.' }
+    }
+    if ($tabMatches.Count -gt 1) {
+        return @{
+            ok = $false
+            code = 'ambiguous'
+            message = "Multiple open OpenCode tabs match '$Query'."
+            candidates = @($tabMatches | ForEach-Object { $_.Current.Name })
+        }
+    }
+
     $searchButton = Get-VisibleElements -Window $Window | Where-Object {
         try {
             $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
@@ -248,7 +323,14 @@ function Open-Session {
     Invoke-Control -Element $searchButton
     Start-Sleep -Milliseconds 900
 
+    # The recent list may already contain the target.
     $match = Select-SessionRow -Window $Window -Query $Query
+    if (-not $match.ok -and $match.code -eq 'not_found') {
+        # Search the full history by typing into the palette.
+        Focus-OpenCode -Process $Process
+        Send-TextToFocusedControl -Text $Query
+        $match = Select-SessionRow -Window $Window -Query $Query
+    }
     if (-not $match.ok) { return $match }
 
     $title = Get-ActiveSessionElement -Window $Window
@@ -267,6 +349,18 @@ function Open-Session {
 
 function Open-Project {
     param($Window, $Process, [string]$Query)
+
+    $activeTitle = Get-ActiveSessionElement -Window $Window
+    $activeProject = Get-ActiveProjectName -Window $Window -SessionElement $activeTitle
+    if ($activeProject -match [regex]::Escape($Query)) {
+        return @{
+            ok = $true
+            project = $activeProject
+            session = if ($null -ne $activeTitle) { $activeTitle.Current.Name } else { '' }
+            alreadyOpen = $true
+        }
+    }
+
     $homeButton = Get-VisibleElements -Window $Window | Where-Object {
         try {
             $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and

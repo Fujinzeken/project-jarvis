@@ -61,8 +61,8 @@ After an action completes, a bounded follow-up may run when the transcript conta
 The OpenCode adapter uses Windows UI Automation against the running Electron app. It has six worker modes:
 
 - `status` reads the active session title, the project button beside it, the composer value and whether a Stop/background-work control is visible.
-- `open-session` invokes OpenCode’s `Search sessions` palette and selects a matching visible session row, then verifies the active session title. It does not require foreground focus.
-- `open-project` opens Home, prefers the project’s most recent session row and verifies the active project; if the project has no visible session it selects the project row and creates a session from that row’s `New session` button.
+- `open-session` first checks the active session title, then open tab hyperlinks. If either matches it switches/reports without searching. Otherwise it opens `Search sessions`, selects a visible recent row, or types the requested title into the palette’s focused input and selects the filtered result. It verifies the active session title after switching.
+- `open-project` first checks the active project name and reports it as already active when it matches. Otherwise it opens Home, prefers the project’s most recent session row and verifies the active project; if the project has no visible session it selects the project row and creates a session from that row’s `New session` button.
 - `read` extracts the largest visible chat document through `TextPattern`.
 - `send` refuses to overwrite a non-empty draft unless the action explicitly carries `clearDraft`. Empty composers may contain a zero-width placeholder; the bridge treats that as empty. It focuses OpenCode, pastes the prompt through the clipboard so the app’s input handlers update React state, invokes the Send button (or presses Enter), and verifies the composer cleared.
 - `open-session`/`open-project` run without foreground stealing; `send` uses `WScript.Shell.AppActivate` with a synthetic-Alt fallback for the Windows foreground lock.

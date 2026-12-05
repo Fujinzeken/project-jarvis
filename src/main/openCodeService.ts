@@ -14,6 +14,7 @@ const bridgeResultSchema = z.union([
     project: z.string().optional(),
     draft: z.string().optional(),
     working: z.boolean().optional(),
+    alreadyOpen: z.boolean().optional(),
   }),
   z.object({
     ok: z.literal(false),
@@ -38,6 +39,7 @@ export interface CodingAgentStatus {
 export interface CodingAgentTarget {
   project: string
   session: string
+  alreadyOpen?: boolean
 }
 
 type BridgeResult = z.infer<typeof bridgeResultSchema>
@@ -78,13 +80,20 @@ export class OpenCodeService {
   async openSession(session: string): Promise<CodingAgentTarget> {
     const result = await this.run('open-session', { query: session })
     if (!result.ok) throw new Error(bridgeError(result))
-    return { project: result.project ?? '', session: result.session ?? session }
+    return {
+      project: result.project ?? '',
+      session: result.session ?? session,
+      alreadyOpen: result.alreadyOpen ?? false,
+    }
   }
 
-  async openProject(project: string): Promise<{ project: string }> {
+  async openProject(project: string): Promise<{ project: string; alreadyOpen?: boolean }> {
     const result = await this.run('open-project', { query: project })
     if (!result.ok) throw new Error(bridgeError(result))
-    return { project: result.project ?? project }
+    return {
+      project: result.project ?? project,
+      alreadyOpen: result.alreadyOpen ?? false,
+    }
   }
 
   async selectOption(

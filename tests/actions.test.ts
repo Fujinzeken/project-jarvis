@@ -622,6 +622,48 @@ describe('OpenCode bridge', () => {
     })
     expect(codingAgent.selectOption).toHaveBeenCalledWith('two', { clearDraft: true })
   })
+
+  it('reports when the requested OpenCode session or project is already active', async () => {
+    const alreadyAgent: CodingAgentBridge = {
+      sendPrompt: vi.fn().mockResolvedValue(undefined),
+      readLatestResponse: vi.fn().mockResolvedValue(''),
+      openSession: vi.fn().mockResolvedValue({
+        project: 'jarvis',
+        session: 'Markdown document review',
+        alreadyOpen: true,
+      }),
+      openProject: vi.fn().mockResolvedValue({ project: 'jarvis', alreadyOpen: true }),
+    }
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      alreadyAgent,
+    )
+
+    await expect(
+      service.execute({
+        type: 'open_agent_session',
+        agent: 'opencode',
+        session: 'Markdown document review',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'The “Markdown document review” session is already open in the jarvis project.',
+    })
+    await expect(
+      service.execute({ type: 'open_agent_project', agent: 'opencode', project: 'jarvis' }),
+    ).resolves.toEqual({
+      ok: true,
+      message: 'The jarvis project is already active in OpenCode.',
+    })
+  })
 })
 
 describe('browser research', () => {
