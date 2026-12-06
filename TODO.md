@@ -1,6 +1,6 @@
 # Project Jarvis — TODO and roadmap
 
-Updated: 2026-12-02
+Updated: 2026-12-06
 
 Legend:
 
@@ -183,3 +183,34 @@ Legend:
 - [ ] Linux adapters for hotkey, STT, TTS, apps, windows and terminals
 - [ ] Platform-specific messaging automation feasibility review
 - [ ] Real testing on macOS and Linux before claiming support
+
+## Post-milestone backlog — general automation
+
+Review these only after the original milestones are complete. They are not part of the current MVP scope.
+
+- [ ] Window and app primitives
+  - [ ] List visible windows and processes
+  - [ ] Focus a specific window
+  - [ ] Gracefully close an app or window, with confirmation for unsaved work
+  - [ ] Minimize, maximize and restore windows
+- [ ] OpenCode session management
+  - [ ] Archive a session through the local API
+  - [ ] Delete a session through the local API with explicit confirmation
+- [ ] Browser control
+  - [ ] Bring an existing Chrome/Edge tab into view by title (best effort through UI Automation)
+  - [ ] Managed browser profile with Playwright for deterministic tab, navigation and click control
+  - [ ] Enumerate and switch tabs in the managed browser
+- [ ] Editor and file control
+  - [ ] Open a specific code file in VS Code/Cursor/Windsurf
+  - [ ] Jump to a line and column using the editor CLI
+  - [ ] Open a diff or reveal a file in the existing editor window
+- [ ] Generic input primitives
+  - [ ] Type or paste text into the focused control with a preview
+  - [ ] Clipboard read/write with user-visible content
+  - [ ] Accessibility-based click and key-chord actions behind confirmation
+- [ ] App adapters
+  - [ ] VS Code CLI/extension adapter
+  - [ ] Claude Code and Cline adapters
+  - [ ] Additional messaging/browser providers
+- [ ] Last-resort fallback
+  - [ ] Screenshot/vision computer-use only for apps without usable accessibility, behind explicit approval
