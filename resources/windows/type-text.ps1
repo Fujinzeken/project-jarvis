@@ -27,6 +27,7 @@ public static class JarvisTextHandoff {
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
+    [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool altTab);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
 }
 '@
@@ -44,15 +45,16 @@ function Focus-Target {
         throw 'Jarvis did not capture a target window. Focus the app you want me to type into, then ask again.'
     }
 
-    try {
-        $windowShell = New-Object -ComObject WScript.Shell
-        [void]$windowShell.AppActivate($ProcessId)
-        Start-Sleep -Milliseconds 400
-    }
-    catch {
-    }
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        try {
+            $windowShell = New-Object -ComObject WScript.Shell
+            [void]$windowShell.AppActivate($ProcessId)
+            Start-Sleep -Milliseconds 350
+        }
+        catch {
+        }
+        if ([JarvisTextHandoff]::GetForegroundWindow() -eq $Handle) { return }
 
-    if ([JarvisTextHandoff]::GetForegroundWindow() -ne $Handle) {
         [void][JarvisTextHandoff]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 60
         [void][JarvisTextHandoff]::ShowWindowAsync($Handle, 9)
@@ -60,11 +62,14 @@ function Focus-Target {
         [void][JarvisTextHandoff]::BringWindowToTop($Handle)
         [void][JarvisTextHandoff]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 400
+        if ([JarvisTextHandoff]::GetForegroundWindow() -eq $Handle) { return }
+
+        [void][JarvisTextHandoff]::SwitchToThisWindow($Handle, $true)
+        Start-Sleep -Milliseconds 400
+        if ([JarvisTextHandoff]::GetForegroundWindow() -eq $Handle) { return }
     }
 
-    if ([JarvisTextHandoff]::GetForegroundWindow() -ne $Handle) {
-        throw 'Could not focus the target window. Nothing was typed.'
-    }
+    throw 'Could not focus the target window. Nothing was typed.'
 }
 
 try {

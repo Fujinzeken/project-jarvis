@@ -54,7 +54,7 @@ Legend:
 - [x] Remember the hold-start target window and focus named running apps for text handoff
 - [x] Editable transcript review, Run/Re-record, and retry after failure
 - [x] Latency and error feedback improvements: spoken failures, slow-operation notice, Edit/Retry in the error card
-- [ ] Repeatable daily workflow test suite across foreground applications
+- [x] Repeatable daily workflow verification: safe mocked scenario suite plus a manual foreground-app checklist (avoids AV-flagged automation harnesses)
 
 ### Milestone 4 — External workflows
 

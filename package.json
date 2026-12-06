@@ -10,7 +10,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:daily": "vitest run tests/dailyWorkflows.test.ts"
   },
   "engines": {
     "node": ">=22"
