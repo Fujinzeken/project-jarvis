@@ -207,7 +207,9 @@ function registerIpc(
       }
 
       try {
-        return { ok: true, settings: await settings.update(patch) }
+        const updated = await settings.update(patch)
+        sttProvider.setVocabulary(updated.vocabulary)
+        return { ok: true, settings: updated }
       } catch {
         return {
           ok: false,
@@ -479,6 +481,7 @@ if (app.requestSingleInstanceLock()) {
     hotkeys.start(),
   ])
   sttProvider.setApiKey(credentials.getApiKey())
+  sttProvider.setVocabulary(settings.get().vocabulary)
   registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, conversation)
   createWindow()
 

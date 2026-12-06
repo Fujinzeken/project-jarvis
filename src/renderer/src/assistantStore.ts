@@ -409,6 +409,7 @@ export function createAssistantStore(services: AssistantServices) {
       settings: {
         speechEnabled: true,
         reviewTranscript: false,
+        vocabulary: [],
         projects: [],
         workspaceRoots: [],
         onboardingComplete: false,

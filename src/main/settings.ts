@@ -20,6 +20,7 @@ export class SettingsStore {
     this.settings = {
       speechEnabled: true,
       reviewTranscript: false,
+      vocabulary: [],
       projects: [],
       workspaceRoots: defaultWorkspaceRoots,
       onboardingComplete: false,

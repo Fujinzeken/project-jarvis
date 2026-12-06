@@ -75,6 +75,7 @@ function SettingsPanel() {
   const [projectName, setProjectName] = useState('')
   const [projectPath, setProjectPath] = useState('')
   const [projectEditor, setProjectEditor] = useState<EditorId>('vscode')
+  const [vocabularyDraft, setVocabularyDraft] = useState('')
 
   const applyApiKey = async () => {
     if (await saveApiKey(apiKeyDraft.trim())) setApiKeyDraft('')
@@ -110,6 +111,23 @@ function SettingsPanel() {
 
   const removeProject = async (projectId: string) => {
     await update({ projects: settings.projects.filter((project) => project.id !== projectId) })
+  }
+
+  const addVocabulary = async () => {
+    const term = vocabularyDraft.trim()
+    if (!term) return
+    if (settings.vocabulary.some((entry) => entry.toLowerCase() === term.toLowerCase())) {
+      setVocabularyDraft('')
+      return
+    }
+    if (settings.vocabulary.length >= 100) return
+    if (await update({ vocabulary: [...settings.vocabulary, term] })) {
+      setVocabularyDraft('')
+    }
+  }
+
+  const removeVocabulary = async (term: string) => {
+    await update({ vocabulary: settings.vocabulary.filter((entry) => entry !== term) })
   }
 
   return (
@@ -269,6 +287,52 @@ function SettingsPanel() {
           <span className="field-help">
             {apiKey?.message ?? 'The key is encrypted with Windows DPAPI and is never shown again.'}
           </span>
+        </div>
+
+        <div className="setting-block">
+          <label htmlFor="vocabulary-term">Technical vocabulary</label>
+          <p>Help cloud transcription recognize project names, tool names, file names and code terms. Windows speech may ignore these hints.</p>
+
+          {settings.vocabulary.length > 0 && (
+            <div className="project-list">
+              {settings.vocabulary.map((term) => (
+                <div className="project-item" key={term}>
+                  <div className="project-item-main">
+                    <code>{term}</code>
+                  </div>
+                  <button
+                    className="text-button"
+                    disabled={saving}
+                    onClick={() => void removeVocabulary(term)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="shortcut-editor">
+            <input
+              id="vocabulary-term"
+              value={vocabularyDraft}
+              onChange={(event) => setVocabularyDraft(event.target.value)}
+              placeholder="OpenCode, AudioNarrator, FFmpeg…"
+              maxLength={60}
+            />
+            <button
+              className="small-button"
+              disabled={
+                saving ||
+                !vocabularyDraft.trim() ||
+                settings.vocabulary.length >= 100
+              }
+              onClick={() => void addVocabulary()}
+            >
+              Add term
+            </button>
+          </div>
+          <span className="field-help">Up to 100 terms. Used by OpenAI transcription.</span>
         </div>
 
         <div className="setting-row">

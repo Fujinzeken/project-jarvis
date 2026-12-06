@@ -60,5 +60,9 @@ describe('IPC contract validation', () => {
     expect(settingsPatchSchema.safeParse({ projects: [{ ...project, id: 'not-a-uuid' }] }).success).toBe(false)
     expect(settingsPatchSchema.safeParse({ workspaceRoots: ['C:\\dev'] }).success).toBe(true)
     expect(settingsPatchSchema.safeParse({ workspaceRoots: ['', 123] }).success).toBe(false)
+    expect(
+      settingsPatchSchema.safeParse({ vocabulary: ['OpenCode', 'AudioNarrator'] }).success,
+    ).toBe(true)
+    expect(settingsPatchSchema.safeParse({ vocabulary: [''] }).success).toBe(false)
   })
 })

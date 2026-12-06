@@ -33,6 +33,7 @@ export interface SpeechToTextProvider {
   initialize(): Promise<void>
   getStatus(): ProviderStatus
   transcribe(request: TranscriptionRequest, signal: AbortSignal): Promise<string>
+  setVocabulary?(terms: string[]): void
 }
 
 const runPowerShell: SpeechProcessRunner = ({ probe, input, signal }) => {
@@ -187,10 +188,19 @@ export class WindowsSpeechToTextProvider implements SpeechToTextProvider {
 }
 
 export class OpenAiSpeechToTextProvider {
+  private vocabulary: string[] = []
+
   constructor(
     private readonly apiKey: string,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
+
+  setVocabulary(terms: string[]): void {
+    this.vocabulary = terms
+      .map((term) => term.trim())
+      .filter(Boolean)
+      .slice(0, 50)
+  }
 
   getStatus(): ProviderStatus {
     return {
@@ -212,9 +222,11 @@ export class OpenAiSpeechToTextProvider {
     const form = new FormData()
     form.append('file', new Blob([audioBuffer], { type: 'audio/wav' }), 'recording.wav')
     form.append('model', OPENAI_TRANSCRIPTION_MODEL)
+    const vocabulary = this.vocabulary.join(', ').slice(0, 1_200)
     form.append(
       'prompt',
-      'Developer dictation. Preserve technical terms, product names, file names, code identifiers, and acronyms.',
+      'Developer dictation. Preserve technical terms, product names, file names, code identifiers, and acronyms.' +
+        (vocabulary ? ` Known terms: ${vocabulary}.` : ''),
     )
 
     const controller = new AbortController()
@@ -293,6 +305,7 @@ export class OpenAiSpeechToTextProvider {
 
 export class HybridSpeechToTextProvider implements SpeechToTextProvider {
   private cloud: OpenAiSpeechToTextProvider | null = null
+  private vocabulary: string[] = []
 
   constructor(
     private readonly local: SpeechToTextProvider,
@@ -300,8 +313,14 @@ export class HybridSpeechToTextProvider implements SpeechToTextProvider {
       new OpenAiSpeechToTextProvider(apiKey),
   ) {}
 
+  setVocabulary(terms: string[]): void {
+    this.vocabulary = terms
+    this.cloud?.setVocabulary(terms)
+  }
+
   setApiKey(apiKey: string | null): void {
     this.cloud = apiKey ? this.cloudFactory(apiKey) : null
+    this.cloud?.setVocabulary(this.vocabulary)
   }
 
   initialize(): Promise<void> {

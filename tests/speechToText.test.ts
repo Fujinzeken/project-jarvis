@@ -90,6 +90,19 @@ describe('OpenAI transcription adapter', () => {
     expect((init?.body as FormData).get('model')).toBe('gpt-transcribe')
   })
 
+  it('includes user-managed technical vocabulary in the transcription prompt', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ text: 'hello' }), { status: 200 }),
+    )
+    const provider = new OpenAiSpeechToTextProvider('sk-secret-key', fetchImpl)
+    provider.setVocabulary(['OpenCode', 'AudioNarrator', 'FFmpeg'])
+
+    await provider.transcribe(REQUEST, new AbortController().signal)
+
+    const form = fetchImpl.mock.calls[0][1]?.body as FormData
+    expect(String(form.get('prompt'))).toContain('OpenCode, AudioNarrator, FFmpeg')
+  })
+
   it('maps an invalid key to a safe actionable error', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 401 }))
     const provider = new OpenAiSpeechToTextProvider('sk-secret-key', fetchImpl)
@@ -115,6 +128,7 @@ describe('automatic provider fallback', () => {
       }),
       transcribe: localTranscribe,
     }
+    const cloudSetVocabulary = vi.fn()
     const cloud = {
       getStatus: () => ({
         id: 'openai',
@@ -123,6 +137,7 @@ describe('automatic provider fallback', () => {
         configured: true,
       }),
       transcribe: cloudTranscribe,
+      setVocabulary: cloudSetVocabulary,
     } as unknown as OpenAiSpeechToTextProvider
     const factory = vi.fn().mockReturnValue(cloud)
     const provider = new HybridSpeechToTextProvider(local, factory)
@@ -132,9 +147,11 @@ describe('automatic provider fallback', () => {
     await expect(provider.transcribe(REQUEST, new AbortController().signal)).resolves.toBe('windows text')
     expect(provider.getStatus().id).toBe('windows-system')
 
+    provider.setVocabulary(['OpenCode'])
     provider.setApiKey('sk-test-key-long-enough')
     await expect(provider.transcribe(REQUEST, new AbortController().signal)).resolves.toBe('cloud text')
     expect(factory).toHaveBeenCalledWith('sk-test-key-long-enough')
+    expect(cloudSetVocabulary).toHaveBeenCalledWith(['OpenCode'])
     expect(provider.getStatus().id).toBe('openai')
   })
 })

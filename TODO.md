@@ -48,7 +48,7 @@ Legend:
 
 ### Milestone 3 — Developer workflow polish
 
-- [~] Technical vocabulary transcription (provider prompt exists; no user-managed vocabulary)
+- [x] Technical vocabulary transcription with user-managed terms for cloud STT
 - [x] Configurable project aliases/workspace roots
 - [x] Generic clipboard/text handoff to the active application, with target capture, preview and approval
 - [x] Remember the hold-start target window and focus named running apps for text handoff
@@ -166,7 +166,7 @@ These are extensions beyond the original MVP milestones.
 - [ ] OS search index integration for indexed machine-wide discovery
 - [ ] Validated file/folder opening outside workspace roots
 - [ ] Medium/high-risk confirmation UI with action-bound, expiring approval
-- [ ] User-managed technical vocabulary and project names
+- [x] User-managed technical vocabulary and project names
 - [ ] Cross-application daily-use reliability tests
 - [ ] Stronger proof that global hold works reliably over many foreground apps
 

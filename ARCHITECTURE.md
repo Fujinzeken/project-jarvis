@@ -33,6 +33,8 @@ The default provider is Windows `System.Speech.Recognition.SpeechRecognitionEngi
 
 An optional OpenAI provider uses the current `gpt-transcribe` file model. A key saved through Settings selects OpenAI automatically. If no key is stored, the hybrid provider routes requests to Windows. If a key is present but the API fails, the actionable error is shown; the app does not silently mask an invalid key or exhausted quota.
 
+User-managed technical vocabulary is stored in settings and forwarded by `HybridSpeechToTextProvider` to the active cloud provider. `OpenAiSpeechToTextProvider` appends up to 50 terms (1,200 characters) to the transcription prompt so the decoder is biased toward project names, tools, file names and code identifiers. This is a hint, not a grammar or an exact-match guarantee. The Windows recognizer does not expose custom vocabulary, so the terms do not change local acoustic recognition.
+
 Chromium `MediaRecorder` produces WebM/Opus where supported. The renderer decodes the recording with Web Audio, resamples it to mono 16 kHz PCM using `OfflineAudioContext`, and encodes a WAV byte array.
 
 - **Windows:** the main process sends WAV bytes as base64 over stdin to a short-lived PowerShell process, which recognizes directly from a `MemoryStream`. No audio file is written.

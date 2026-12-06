@@ -21,6 +21,7 @@ const REQUEST_ID = '6d28f90f-37b1-4f3b-a767-f49f79195c72'
 const DEFAULT_SETTINGS: AppSettings = {
   speechEnabled: true,
   reviewTranscript: false,
+  vocabulary: [],
   projects: [],
   workspaceRoots: [],
   onboardingComplete: true,
