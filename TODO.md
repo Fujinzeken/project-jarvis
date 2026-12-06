@@ -53,7 +53,7 @@ Legend:
 - [x] Generic clipboard/text handoff to the active application, with target capture, preview and approval
 - [x] Remember the hold-start target window and focus named running apps for text handoff
 - [x] Editable transcript review, Run/Re-record, and retry after failure
-- [~] Latency and error feedback improvements
+- [x] Latency and error feedback improvements: spoken failures, slow-operation notice, Edit/Retry in the error card
 - [ ] Repeatable daily workflow test suite across foreground applications
 
 ### Milestone 4 — External workflows

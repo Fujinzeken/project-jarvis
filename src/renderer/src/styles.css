@@ -197,6 +197,7 @@ kbd { font-family: inherit; }
 .error-card { border-color: rgba(255, 154, 142, 0.2); background: rgba(255, 154, 142, 0.045); }
 .error-title { display: flex; align-items: center; gap: 7px; color: var(--danger); font-size: 11px; }
 .error-card p { margin: 7px 0 9px; color: #d7b7b2; font-size: 11px; line-height: 1.5; }
+.error-actions { display: flex; align-items: center; gap: 13px; }
 
 .setup-banner {
   display: flex;

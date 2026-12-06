@@ -202,6 +202,7 @@ export function createAssistantStore(services: AssistantServices) {
     let transcriptionId: string | null = null
     let finishRequested = false
     let confirmationTimer: ReturnType<typeof setTimeout> | null = null
+    let announcingError = false
     const createRequestId = services.createRequestId ?? (() => crypto.randomUUID())
 
     const clearConfirmationTimer = () => {
@@ -228,6 +229,15 @@ export function createAssistantStore(services: AssistantServices) {
 
     const fail = (message: string) => {
       set({ status: 'error', error: message, notice: null, speechPaused: false })
+      if (!get().settings.speechEnabled || announcingError) return
+      announcingError = true
+      services.tts.stop()
+      void services.tts
+        .speak(`I couldn't complete that. ${message}`)
+        .catch(() => undefined)
+        .finally(() => {
+          announcingError = false
+        })
     }
 
     const speakResponse = async (text: string, activeOperation: number) => {
@@ -290,6 +300,15 @@ export function createAssistantStore(services: AssistantServices) {
       transcript: string,
       activeOperation: number,
     ): Promise<void> => {
+      setTimeout(() => {
+        if (
+          operation === activeOperation &&
+          (get().status === 'planning' || get().status === 'executing')
+        ) {
+          set({ notice: 'Still working. Some actions take a little longer.' })
+        }
+      }, 5_000)
+
       const confirmation = get().pendingConfirmation
       if (confirmation) {
         const intent = confirmationIntent(transcript)

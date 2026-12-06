@@ -727,7 +727,19 @@ export function App() {
           <div className="error-card" role="alert">
             <div className="error-title"><Icon size={17}><path d="M12 8v5M12 17h.01M10.3 3.8 2.6 17.2A2 2 0 0 0 4.3 20.2h15.4a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z" /></Icon><strong>Request interrupted</strong></div>
             <p>{error}</p>
-            <button className="text-button" onClick={dismissError}>Dismiss</button>
+            <div className="error-actions">
+              {transcript && (
+                <button className="text-button" onClick={beginTranscriptEdit}>
+                  Edit transcript
+                </button>
+              )}
+              {transcript && (
+                <button className="text-button" onClick={() => void runTranscript()}>
+                  Retry
+                </button>
+              )}
+              <button className="text-button" onClick={dismissError}>Dismiss</button>
+            </div>
           </div>
         )}
 

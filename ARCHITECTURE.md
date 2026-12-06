@@ -64,6 +64,8 @@ Transcription and request processing are separate store operations. `finishListe
 
 `beginTranscriptEdit` cancels in-flight planning or speech and reopens the transcript for editing. After a failed request, **Edit** and **Retry** are available without enabling review mode. Retry is not shown after a successful action, so a completed message or other side effect is not accidentally repeated. Clarification and confirmation handling still runs inside `processTranscript`, so corrected text can resolve those states normally.
 
+Failures are announced through the same system TTS path when spoken responses are enabled, while the visible error card keeps the actionable text plus Edit/Retry/Dismiss. A five-second watchdog inside `processTranscript` sets a “Still working” notice only while the request is still planning or executing, then the normal completion path clears it. Stale watchdog timers are ignored through the operation token.
+
 ### Confirmation state machine and text handoff
 
 Medium-risk actions are not executed directly. `ActionService.plan` wraps a proposed action in a pending confirmation when the policy says it requires approval. The pending action is held in main-process memory with a random ID, the exact action, and a 60-second expiry. The renderer receives only a confirmation ID, a display proposal, the captured target and the message. Direct `executeAction` calls for these actions are still blocked by policy; only `confirmAction(confirmationId)` can execute the stored action. `cancelConfirmation` or expiry removes it.

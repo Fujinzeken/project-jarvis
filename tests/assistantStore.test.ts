@@ -266,7 +266,9 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().status).toBe('error')
     expect(store.getState().error).toBe('Check Windows speech settings.')
     expect(store.getState().response).toBe('')
-    expect(speak).not.toHaveBeenCalled()
+    expect(speak).toHaveBeenCalledWith(
+      "I couldn't complete that. Check Windows speech settings.",
+    )
   })
 
   it('keeps the response visible without speaking when speech is disabled', async () => {
@@ -493,7 +495,10 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().status).toBe('error')
     expect(store.getState().lastAction?.status).toBe('failed')
     expect(store.getState().error).toBe('That web address is invalid or unsafe.')
-    expect(speak).not.toHaveBeenCalled()
+    expect(speak).not.toHaveBeenCalledWith('Opened example.com in your browser.')
+    expect(speak).toHaveBeenCalledWith(
+      "I couldn't complete that. That web address is invalid or unsafe.",
+    )
   })
 
   it('asks for clarification and executes an ordinal follow-up choice', async () => {
