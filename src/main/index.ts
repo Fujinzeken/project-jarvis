@@ -461,7 +461,12 @@ if (app.requestSingleInstanceLock()) {
     textHandoff,
   )
   const hotkeys = new HoldShortcutManager(
-    (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),
+    (phase) => {
+      if (phase === 'start') {
+        void textHandoff.rememberForeground().catch(() => undefined)
+      }
+      mainWindow?.webContents.send(IPC.globalHold, phase)
+    },
     (status) => mainWindow?.webContents.send(IPC.hotkeyStatus, status),
   )
 

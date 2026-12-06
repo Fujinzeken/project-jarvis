@@ -62,8 +62,8 @@ Medium-risk actions are not executed directly. `ActionService.plan` wraps a prop
 
 Generic text handoff is the first confirmed action:
 
-1. The deterministic parser turns “type/paste/write/insert this …” into a `type_text` proposal.
-2. Planning captures the foreground window's handle, process ID, process name and title. If Jarvis itself is foreground, planning fails closed and asks the user to focus the target app.
+1. The deterministic parser turns “type/paste/write/insert this …” into a `type_text` proposal. A named target app (“type this into Telegram: …”) is carried as `targetApp`.
+2. On global hold-start, the main process remembers the external foreground window (handle, process ID, process name and title) before Jarvis takes focus. Planning captures the current foreground if it is external, or falls back to the remembered target for up to ten minutes. If a target app was named, the app launcher focuses that running app first and the bridge verifies its title/process before accepting the target. If there is still no target, planning fails closed.
 3. The renderer previews the exact text and target and waits for “approve”, “cancel”, or the buttons.
 4. On approval, `type-text.ps1` restores the captured window, verifies the focused control belongs to that process, refuses password fields and non-text controls, saves and replaces the clipboard, sends Ctrl+V, waits, restores the clipboard, and checks that the control text changed when the control exposes TextPattern or ValuePattern before reporting success.
 

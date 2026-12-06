@@ -112,6 +112,7 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('type_text'),
       text: z.string().trim().min(1).max(4_000),
+      targetApp: z.string().trim().min(1).max(100).optional(),
     })
     .strict(),
 ])

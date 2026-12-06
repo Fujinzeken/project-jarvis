@@ -462,9 +462,55 @@ describe('generic text handoff', () => {
       kind: 'action',
       proposal: { action: { type: 'type_text', text: 'a short note' } },
     })
+    expect(parseTextHandoffCommand('Type this into Telegram: hello there')).toMatchObject({
+      kind: 'action',
+      proposal: {
+        action: { type: 'type_text', text: 'hello there', targetApp: 'Telegram' },
+      },
+    })
     expect(parseTextHandoffCommand('Open Notepad')).toBeNull()
     expect(parseTextHandoffCommand('Paste this to OpenCode: add tests')).toBeNull()
     expect(parseTextHandoffCommand('Type this')).toMatchObject({ kind: 'unsupported' })
+  })
+
+  it('focuses a named running app before capturing the target', async () => {
+    const handoff = {
+      rememberForeground: vi.fn().mockResolvedValue(undefined),
+      captureForeground: vi.fn().mockResolvedValue({
+        handle: '222',
+        processId: 77,
+        processName: 'Telegram',
+        title: 'Telegram',
+      }),
+      insert: vi.fn().mockResolvedValue({ title: 'Telegram' }),
+    }
+    const launcher = apps({
+      findMatches: vi.fn().mockResolvedValue({
+        exact: [{ id: 'telegram', name: 'Telegram', detail: 'Telegram' }],
+        similar: [],
+      }),
+    })
+    const service = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      launcher,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      handoff as unknown as TextHandoffService,
+    )
+
+    await expect(service.plan('Type this into Telegram: hello there')).resolves.toMatchObject({
+      kind: 'confirmation',
+      target: { title: 'Telegram', processName: 'Telegram' },
+    })
+    expect(launcher.focus).toHaveBeenCalledWith('telegram', 'Telegram')
   })
 
   it('requires confirmation, captures the target and inserts only after approval', async () => {

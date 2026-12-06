@@ -732,7 +732,7 @@ export function App() {
                 ) : lastAction.action.type === 'select_agent_option' ? (
                   <code>{lastAction.action.option}</code>
                 ) : lastAction.action.type === 'type_text' ? (
-                  <code>active app</code>
+                  <code>{lastAction.action.targetApp ?? 'active app'}</code>
                 ) : lastAction.action.type === 'open_path' ? (
                   <code>{lastAction.action.path}</code>
                 ) : 'projectName' in lastAction.action ? (

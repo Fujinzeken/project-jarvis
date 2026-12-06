@@ -51,6 +51,7 @@ Legend:
 - [~] Technical vocabulary transcription (provider prompt exists; no user-managed vocabulary)
 - [x] Configurable project aliases/workspace roots
 - [x] Generic clipboard/text handoff to the active application, with target capture, preview and approval
+- [x] Remember the hold-start target window and focus named running apps for text handoff
 - [~] Latency and error feedback improvements
 - [ ] Repeatable daily workflow test suite across foreground applications
 

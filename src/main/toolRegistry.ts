@@ -294,18 +294,31 @@ export class ToolRegistry {
         name: 'type_text',
         description:
           'Type text into the focused field of the active app. Requires an explicit user command and confirmation.',
-        parameters: objectParameters({
-          text: { type: 'string', description: 'Text to insert.' },
-        }),
+        parameters: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: 'Text to insert.' },
+            target_app: { type: 'string', description: 'Optional running app to focus first.' },
+          },
+          required: ['text'],
+          additionalProperties: false,
+        },
         risk: 'medium',
         plannerExposed: false,
         build(input) {
           const parsed = z
-            .object({ text: z.string().trim().min(1).max(4_000) })
+            .object({
+              text: z.string().trim().min(1).max(4_000),
+              target_app: z.string().trim().min(1).max(100).optional(),
+            })
             .strict()
             .safeParse(input)
           return parsed.success
-            ? parseAction({ type: 'type_text', text: parsed.data.text })
+            ? parseAction({
+                type: 'type_text',
+                text: parsed.data.text,
+                targetApp: parsed.data.target_app,
+              })
             : null
         },
         summarize(action) {

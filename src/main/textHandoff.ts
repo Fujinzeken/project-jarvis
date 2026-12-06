@@ -67,7 +67,26 @@ function runScript<T>(script: string, args: string[], schema: z.ZodType<T>): Pro
 }
 
 export class WindowsTextHandoffService implements TextHandoffService {
+  private lastTarget: { target: TextHandoffTarget; capturedAt: number } | null = null
+
+  async rememberForeground(): Promise<void> {
+    const current = await this.captureCurrent()
+    if (current) this.lastTarget = { target: current, capturedAt: Date.now() }
+  }
+
   async captureForeground(): Promise<TextHandoffTarget | null> {
+    const current = await this.captureCurrent()
+    if (current) {
+      this.lastTarget = { target: current, capturedAt: Date.now() }
+      return current
+    }
+    if (this.lastTarget && Date.now() - this.lastTarget.capturedAt < 10 * 60_000) {
+      return this.lastTarget.target
+    }
+    return null
+  }
+
+  private async captureCurrent(): Promise<TextHandoffTarget | null> {
     const result = await runScript('foreground-window.ps1', [], foregroundSchema)
     if (result.handle === '0' || !result.title) return null
     if (result.processName.toLowerCase() === 'electron' && result.title.trim().toLowerCase() === 'jarvis') {

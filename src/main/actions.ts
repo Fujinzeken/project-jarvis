@@ -203,6 +203,23 @@ export function parseTextHandoffCommand(transcript: string): ActionPlan | null {
     .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
     .replace(/^(?:(?:can|could|would)\s+you\s+)?/i, '')
 
+  const targetPattern =
+    /^(?:type|write|insert|paste)\s+(?:this|the following|this text)\s+(?:into|in)\s+(?!the\s+(?:active|focused)\s+(?:app|application|window|field)\b)(.+?)\s*:\s*(.+)$/i
+  const targetMatch = text.match(targetPattern)
+  if (targetMatch) {
+    const targetApp = cleanAgentTarget(targetMatch[1])
+    const body = cleanAgentPrompt(targetMatch[2])
+    if (targetApp && body) {
+      return {
+        kind: 'action',
+        proposal: {
+          action: { type: 'type_text', text: body, targetApp },
+          summary: `Type text into ${targetApp}`,
+        },
+      }
+    }
+  }
+
   const patterns = [
     /^(?:type|write|insert|paste)\s+(?:this|the following|this text)\s*(?:into\s+(?:the\s+)?(?:active|focused)\s+(?:app|application|window|field))?\s*[:,]\s*(.+)$/i,
     /^(?:type|write|insert|paste)\s*[:,]\s*(.+)$/i,
@@ -784,6 +801,7 @@ export interface TextHandoffTarget {
 }
 
 export interface TextHandoffService {
+  rememberForeground(): Promise<void>
   captureForeground(): Promise<TextHandoffTarget | null>
   insert(text: string, target: TextHandoffTarget): Promise<{ title: string }>
 }
@@ -1092,6 +1110,32 @@ export class ActionService {
       if (!this.textHandoff) {
         return { kind: 'unsupported', message: 'Generic text insertion is unavailable.' }
       }
+
+      if (plan.proposal.action.targetApp) {
+        if (!this.appLauncher) {
+          return { kind: 'unsupported', message: 'App focusing is unavailable.' }
+        }
+        const matches = await this.appLauncher.findMatches(
+          plan.proposal.action.targetApp,
+          'focus',
+        )
+        if (matches.exact.length !== 1) {
+          return {
+            kind: 'unsupported',
+            message: `I could not find ${plan.proposal.action.targetApp} running.`,
+          }
+        }
+        try {
+          await this.appLauncher.focus(matches.exact[0].id, matches.exact[0].name)
+          await new Promise((resolve) => setTimeout(resolve, 350))
+        } catch {
+          return {
+            kind: 'unsupported',
+            message: `I could not focus ${plan.proposal.action.targetApp}.`,
+          }
+        }
+      }
+
       const captured = await this.textHandoff.captureForeground()
       if (!captured) {
         return {
@@ -1099,6 +1143,18 @@ export class ActionService {
           message: 'Focus the app you want me to type into, then ask again.',
         }
       }
+
+      if (plan.proposal.action.targetApp) {
+        const appKey = compactProjectName(plan.proposal.action.targetApp)
+        const targetKey = compactProjectName(`${captured.title} ${captured.processName}`)
+        if (!targetKey.includes(appKey)) {
+          return {
+            kind: 'unsupported',
+            message: `I could not bring ${plan.proposal.action.targetApp} to the front.`,
+          }
+        }
+      }
+
       target = captured
     }
 
