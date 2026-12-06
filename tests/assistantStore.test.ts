@@ -96,6 +96,13 @@ function harness() {
     message: 'Opened example.com in your browser.',
   })
   const followUp = vi.fn<ActionService['followUp']>().mockResolvedValue(null)
+  const confirm = vi.fn<ActionService['confirm']>().mockResolvedValue({
+    ok: true,
+    message: 'Typed the text into Notepad.',
+  })
+  const cancelConfirmation = vi
+    .fn<ActionService['cancelConfirmation']>()
+    .mockResolvedValue(true)
   const conversation = vi
     .fn<ConversationService['respond']>()
     .mockResolvedValue({ ok: true, text: 'A conversational answer.' })
@@ -115,7 +122,7 @@ function harness() {
       chooseDirectory: vi.fn().mockResolvedValue(null),
     },
     credentials: { setApiKey, clearApiKey },
-    actions: { plan, execute, followUp },
+    actions: { plan, execute, followUp, confirm, cancelConfirmation },
     conversation: { respond: conversation },
     createRequestId: () => REQUEST_ID,
   }
@@ -138,6 +145,8 @@ function harness() {
     plan,
     execute,
     followUp,
+    confirm,
+    cancelConfirmation,
     conversation,
   }
 }
@@ -365,6 +374,47 @@ describe('assistant request lifecycle', () => {
     expect(speak).toHaveBeenCalledWith(
       'Opened example.com in your browser. Opened a terminal in AudioNarrator.',
     )
+  })
+
+  it('waits for confirmation before executing a text handoff', async () => {
+    const { store, plan, confirm, transcribe, execute, speak } = harness()
+    const confirmationId = '3ca2d6ad-8b21-4eef-a7c2-00ea3f5bb3a9'
+    const proposal = {
+      action: { type: 'type_text' as const, text: 'hello world' },
+      summary: 'Type text into the active app',
+    }
+    plan.mockResolvedValue({
+      kind: 'confirmation',
+      confirmationId,
+      proposal,
+      message: 'I’ll type “hello world” into Untitled - Notepad. Say approve or cancel.',
+      expiresAt: Date.now() + 60_000,
+      target: { title: 'Untitled - Notepad', processName: 'notepad' },
+    })
+    transcribe.mockResolvedValue({ ok: true, transcript: 'Type this: hello world' })
+
+    await store.getState().startListening()
+    await store.getState().finishListening()
+
+    expect(store.getState().pendingConfirmation).toMatchObject({
+      confirmationId,
+      proposal,
+      target: { title: 'Untitled - Notepad' },
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+    expect(speak).toHaveBeenCalledWith(
+      'I’ll type “hello world” into Untitled - Notepad. Say approve or cancel.',
+    )
+
+    transcribe.mockResolvedValue({ ok: true, transcript: 'approve' })
+    await store.getState().startListening()
+    await store.getState().finishListening()
+
+    expect(confirm).toHaveBeenCalledWith(confirmationId)
+    expect(store.getState().pendingConfirmation).toBeNull()
+    expect(store.getState().response).toBe('Typed the text into Notepad.')
+    expect(speak).toHaveBeenLastCalledWith('Typed the text into Notepad.')
   })
 
   it('shows a failed action without speaking a false success', async () => {

@@ -71,6 +71,8 @@ function actionArguments(action: AssistantAction): Record<string, unknown> {
       return { option: action.option, clear_draft: action.clearDraft }
     case 'open_path':
       return { path: action.path }
+    case 'type_text':
+      return { text: action.text }
     case 'send_message':
       return {
         platform: action.platform,

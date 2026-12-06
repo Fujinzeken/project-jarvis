@@ -513,6 +513,9 @@ export function App() {
   const lastAction = useAssistantStore((state) => state.lastAction)
   const pendingClarification = useAssistantStore((state) => state.pendingClarification)
   const chooseClarification = useAssistantStore((state) => state.chooseClarification)
+  const pendingConfirmation = useAssistantStore((state) => state.pendingConfirmation)
+  const confirmAction = useAssistantStore((state) => state.confirmAction)
+  const cancelConfirmation = useAssistantStore((state) => state.cancelConfirmation)
   const error = useAssistantStore((state) => state.error)
   const notice = useAssistantStore((state) => state.notice)
   const speechPaused = useAssistantStore((state) => state.speechPaused)
@@ -648,6 +651,31 @@ export function App() {
           </p>
         </section>
 
+        {pendingConfirmation && (
+          <section className="confirmation-card" aria-label="Confirm action">
+            <div className="card-label">
+              <span>CONFIRM ACTION</span>
+              <span className="action-status">WAITING</span>
+            </div>
+            <p>{pendingConfirmation.message}</p>
+            {pendingConfirmation.target && (
+              <code>{pendingConfirmation.target.title}</code>
+            )}
+            {pendingConfirmation.proposal.action.type === 'type_text' && (
+              <p className="message-preview">{pendingConfirmation.proposal.action.text}</p>
+            )}
+            <div className="confirmation-actions">
+              <button className="small-button" onClick={() => void confirmAction()}>
+                Approve
+              </button>
+              <button className="text-button" onClick={() => void cancelConfirmation()}>
+                Cancel
+              </button>
+            </div>
+            <span className="candidate-help">Or say “approve” / “cancel”. Expires automatically.</span>
+          </section>
+        )}
+
         {pendingClarification && (
           <section className="clarification-card" aria-label="Project clarification">
             <div className="card-label">
@@ -703,6 +731,8 @@ export function App() {
                   <code>{lastAction.action.project}</code>
                 ) : lastAction.action.type === 'select_agent_option' ? (
                   <code>{lastAction.action.option}</code>
+                ) : lastAction.action.type === 'type_text' ? (
+                  <code>active app</code>
                 ) : lastAction.action.type === 'open_path' ? (
                   <code>{lastAction.action.path}</code>
                 ) : 'projectName' in lastAction.action ? (
@@ -717,6 +747,9 @@ export function App() {
             )}
             {lastAction.action.type === 'send_agent_prompt' && (
               <p className="message-preview">{lastAction.action.prompt}</p>
+            )}
+            {lastAction.action.type === 'type_text' && (
+              <p className="message-preview">{lastAction.action.text}</p>
             )}
             {lastAction.message && <p>{lastAction.message}</p>}
           </section>

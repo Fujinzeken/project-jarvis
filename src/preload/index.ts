@@ -23,6 +23,10 @@ const api: JarvisApi = {
   executeAction: (action) => ipcRenderer.invoke(IPC.executeAction, { action }),
   followUpAction: (transcript, steps) =>
     ipcRenderer.invoke(IPC.followUpAction, { transcript, steps }),
+  confirmAction: (confirmationId) =>
+    ipcRenderer.invoke(IPC.confirmAction, { confirmationId }),
+  cancelConfirmation: (confirmationId) =>
+    ipcRenderer.invoke(IPC.cancelConfirmation, { confirmationId }),
   respondToConversation: (transcript: string) =>
     ipcRenderer.invoke(IPC.conversationRespond, { transcript }),
   chooseDirectory: () => ipcRenderer.invoke(IPC.chooseDirectory),

@@ -8,6 +8,7 @@ import {
   parseExplicitTelegramMessage,
   parseFileCommand,
   parseResearchCommand,
+  parseTextHandoffCommand,
   PolicyEngine,
   RuleBasedActionPlanner,
   type AppLauncher,
@@ -16,6 +17,7 @@ import {
   type LocalFileResolver,
   type MessageSender,
   type ProjectResolver,
+  type TextHandoffService,
 } from '../src/main/actions'
 import type { ProjectConfig } from '../src/shared/projects'
 
@@ -417,6 +419,101 @@ describe('local file resolution', () => {
       kind: 'clarification',
       actionType: 'open_path',
       candidates: [{ detail: 'C:\\Docs\\taxes.pdf' }, { detail: 'C:\\Archive\\taxes.pdf' }],
+    })
+  })
+})
+
+describe('generic text handoff', () => {
+  const target = {
+    handle: '12345',
+    processId: 42,
+    processName: 'notepad',
+    title: 'Untitled - Notepad',
+  }
+
+  function textService(handoff: TextHandoffService): ActionService {
+    return new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      handoff,
+    )
+  }
+
+  it('parses explicit text handoff commands without hijacking normal commands', () => {
+    expect(parseTextHandoffCommand('Type this: hello world')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'type_text', text: 'hello world' } },
+    })
+    expect(parseTextHandoffCommand('Paste this into the active app: hello there')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'type_text', text: 'hello there' } },
+    })
+    expect(parseTextHandoffCommand('Write this: a short note')).toMatchObject({
+      kind: 'action',
+      proposal: { action: { type: 'type_text', text: 'a short note' } },
+    })
+    expect(parseTextHandoffCommand('Open Notepad')).toBeNull()
+    expect(parseTextHandoffCommand('Paste this to OpenCode: add tests')).toBeNull()
+    expect(parseTextHandoffCommand('Type this')).toMatchObject({ kind: 'unsupported' })
+  })
+
+  it('requires confirmation, captures the target and inserts only after approval', async () => {
+    const handoff = {
+      captureForeground: vi.fn().mockResolvedValue(target),
+      insert: vi.fn().mockResolvedValue({ title: target.title }),
+    }
+    const service = textService(handoff as unknown as TextHandoffService)
+
+    const plan = await service.plan('Type this: hello world')
+    expect(plan).toMatchObject({
+      kind: 'confirmation',
+      proposal: { action: { type: 'type_text', text: 'hello world' } },
+      target: { title: target.title, processName: 'notepad' },
+    })
+    expect(handoff.captureForeground).toHaveBeenCalledOnce()
+    expect(handoff.insert).not.toHaveBeenCalled()
+
+    if (plan.kind !== 'confirmation') throw new Error('expected confirmation')
+    await expect(service.confirm(plan.confirmationId)).resolves.toEqual({
+      ok: true,
+      message: `Typed the text into ${target.title}.`,
+    })
+    expect(handoff.insert).toHaveBeenCalledWith('hello world', target)
+  })
+
+  it('rejects direct execution and cancellations, and fails without a target', async () => {
+    const handoff = {
+      captureForeground: vi.fn().mockResolvedValue(target),
+      insert: vi.fn().mockResolvedValue({ title: target.title }),
+    }
+    const service = textService(handoff as unknown as TextHandoffService)
+
+    await expect(
+      service.execute({ type: 'type_text', text: 'direct write' }),
+    ).resolves.toMatchObject({ ok: false })
+    expect(handoff.insert).not.toHaveBeenCalled()
+
+    const plan = await service.plan('Type this: cancel me')
+    if (plan.kind !== 'confirmation') throw new Error('expected confirmation')
+    expect(service.cancelConfirmation(plan.confirmationId)).toBe(true)
+    await expect(service.confirm(plan.confirmationId)).resolves.toMatchObject({ ok: false })
+
+    const noTarget = textService({
+      captureForeground: vi.fn().mockResolvedValue(null),
+      insert: vi.fn(),
+    } as unknown as TextHandoffService)
+    await expect(noTarget.plan('Type this: hello')).resolves.toMatchObject({
+      kind: 'unsupported',
     })
   })
 })

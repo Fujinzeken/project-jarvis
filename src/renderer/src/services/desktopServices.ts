@@ -29,6 +29,9 @@ export const desktopActions: ActionService = {
   execute: (action: AssistantAction) => window.jarvis.executeAction(action),
   followUp: (transcript: string, steps: ActionStep[]) =>
     window.jarvis.followUpAction(transcript, steps),
+  confirm: (confirmationId: string) => window.jarvis.confirmAction(confirmationId),
+  cancelConfirmation: (confirmationId: string) =>
+    window.jarvis.cancelConfirmation(confirmationId),
 }
 
 export const desktopConversation: ConversationService = {

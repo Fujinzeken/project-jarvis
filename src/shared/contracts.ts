@@ -117,6 +117,8 @@ export interface JarvisApi {
   planAction(transcript: string): Promise<ActionPlan>
   executeAction(action: AssistantAction): Promise<ActionExecutionResult>
   followUpAction(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null>
+  confirmAction(confirmationId: string): Promise<ActionExecutionResult>
+  cancelConfirmation(confirmationId: string): Promise<boolean>
   respondToConversation(transcript: string): Promise<ConversationResult>
   chooseDirectory(): Promise<string | null>
   onGlobalHold(callback: (phase: GlobalHoldPhase) => void): () => void

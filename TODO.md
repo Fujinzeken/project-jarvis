@@ -43,14 +43,14 @@ Legend:
 - [x] Clarification selection for projects, apps and Telegram contacts
 - [x] Search/resolve/open files and folders by spoken name within approved workspace roots
 - [~] Generic opening of validated files/folders outside approved roots
-- [~] Generic text insertion into the currently focused field
-- [ ] General confirmation state machine with pending-action expiry for medium/high-risk operations
+- [x] Generic text insertion into the currently focused field, with preview and approval
+- [x] General confirmation state machine with pending-action expiry for medium/high-risk operations
 
 ### Milestone 3 — Developer workflow polish
 
 - [~] Technical vocabulary transcription (provider prompt exists; no user-managed vocabulary)
 - [x] Configurable project aliases/workspace roots
-- [ ] Generic clipboard/text handoff to the active application
+- [x] Generic clipboard/text handoff to the active application, with target capture, preview and approval
 - [~] Latency and error feedback improvements
 - [ ] Repeatable daily workflow test suite across foreground applications
 
@@ -157,7 +157,7 @@ Legend:
 ## Original MVP gaps
 
 - [ ] Editable transcript and “retry request” before execution
-- [ ] Generic `type_text`/clipboard handoff with explicit target and preview
+- [x] Generic `type_text`/clipboard handoff with explicit target and preview
 - [x] First-run workspace-root onboarding for new users
 - [ ] OS search index integration for indexed machine-wide discovery
 - [ ] Validated file/folder opening outside workspace roots

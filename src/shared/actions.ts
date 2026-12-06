@@ -108,6 +108,12 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       path: z.string().trim().min(1).max(1_000),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('type_text'),
+      text: z.string().trim().min(1).max(4_000),
+    })
+    .strict(),
 ])
 
 export type AssistantAction = z.infer<typeof assistantActionSchema>
@@ -117,6 +123,11 @@ export type ProjectAction = z.infer<typeof projectActionSchema>
 export interface ActionProposal {
   action: AssistantAction
   summary: string
+}
+
+export interface ConfirmationTarget {
+  title: string
+  processName: string
 }
 
 export interface ClarificationCandidate {
@@ -143,6 +154,14 @@ export type ActionPlan =
   | { kind: 'action'; proposal: ActionProposal }
   | { kind: 'none' }
   | { kind: 'unsupported'; message: string }
+  | {
+      kind: 'confirmation'
+      confirmationId: string
+      proposal: ActionProposal
+      message: string
+      expiresAt: number
+      target?: ConfirmationTarget
+    }
   | {
       kind: 'clarification'
       message: string

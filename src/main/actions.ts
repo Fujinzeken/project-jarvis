@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import {
   assistantActionSchema,
   openUrlActionSchema,
@@ -191,6 +193,42 @@ export function parseFileCommand(transcript: string): string | null {
       .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
       .trim()
     if (query) return query
+  }
+  return null
+}
+
+export function parseTextHandoffCommand(transcript: string): ActionPlan | null {
+  const text = transcript
+    .trim()
+    .replace(/^(?:(?:hey|okay)\s+)?(?:jarvis[, ]+)?(?:please\s+)?/i, '')
+    .replace(/^(?:(?:can|could|would)\s+you\s+)?/i, '')
+
+  const patterns = [
+    /^(?:type|write|insert|paste)\s+(?:this|the following|this text)\s*(?:into\s+(?:the\s+)?(?:active|focused)\s+(?:app|application|window|field))?\s*[:,]\s*(.+)$/i,
+    /^(?:type|write|insert|paste)\s*[:,]\s*(.+)$/i,
+  ]
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (!match) continue
+    const body = cleanAgentPrompt(match[1])
+    if (body) {
+      return {
+        kind: 'action',
+        proposal: {
+          action: { type: 'type_text', text: body },
+          summary: 'Type text into the active app',
+        },
+      }
+    }
+  }
+
+  if (
+    /^(?:type|write|insert|paste)\s+(?:this|the following|this text)(?:\s+into\s+(?:the\s+)?(?:active|focused)\s+(?:app|application|window|field))?\s*$/i.test(
+      text,
+    )
+  ) {
+    return { kind: 'unsupported', message: 'What should I type?' }
   }
   return null
 }
@@ -635,6 +673,15 @@ export class ActionRegistry {
         validate: (input) => parseActionOfType(input, 'open_path'),
       },
     ],
+    [
+      'type_text',
+      {
+        type: 'type_text',
+        label: 'Type into active app',
+        risk: 'medium',
+        validate: (input) => parseActionOfType(input, 'type_text'),
+      },
+    ],
   ])
 
   get(type: string): ActionDefinition | undefined {
@@ -656,7 +703,7 @@ export class PolicyEngine {
     return {
       allowed: false,
       requiresConfirmation: true,
-      reason: 'This action requires confirmation, which is not available in this milestone.',
+      reason: 'This action requires confirmation.',
     }
   }
 }
@@ -729,10 +776,32 @@ export interface CodingAgentBridge {
   selectOption?(option: string, options?: { clearDraft?: boolean }): Promise<string>
 }
 
+export interface TextHandoffTarget {
+  handle: string
+  processId: number
+  processName: string
+  title: string
+}
+
+export interface TextHandoffService {
+  captureForeground(): Promise<TextHandoffTarget | null>
+  insert(text: string, target: TextHandoffTarget): Promise<{ title: string }>
+}
+
+interface PendingConfirmation {
+  id: string
+  proposal: ActionProposal
+  action: AssistantAction
+  createdAt: number
+  expiresAt: number
+  target?: TextHandoffTarget
+}
+
 export class ActionService {
   private readonly planner = new RuleBasedActionPlanner()
   private readonly registry = new ActionRegistry()
   private readonly policy = new PolicyEngine()
+  private readonly pendingConfirmations = new Map<string, PendingConfirmation>()
 
   constructor(
     private readonly desktop: DesktopAdapter,
@@ -747,6 +816,7 @@ export class ActionService {
     private readonly codingAgent?: CodingAgentBridge,
     private readonly fileResolver?: LocalFileResolver,
     private readonly toolRegistry: ToolRegistry = createDefaultToolRegistry(),
+    private readonly textHandoff?: TextHandoffService,
   ) {}
 
   private async planMessageCommand(transcript: string): Promise<ActionPlan | null> {
@@ -969,9 +1039,106 @@ export class ActionService {
     }
   }
 
+  private pruneConfirmations(): void {
+    const now = Date.now()
+    for (const [id, pending] of this.pendingConfirmations) {
+      if (pending.expiresAt <= now) this.pendingConfirmations.delete(id)
+    }
+  }
+
+  private confirmationMessage(pending: PendingConfirmation): string {
+    if (pending.action.type === 'type_text') {
+      const preview =
+        pending.action.text.length > 160
+          ? `${pending.action.text.slice(0, 157)}…`
+          : pending.action.text
+      const target = pending.target?.title ?? 'the active app'
+      return `I’ll type “${preview}” into ${target}. Say approve or cancel.`
+    }
+    return `I need confirmation to ${pending.proposal.summary}. Say approve or cancel.`
+  }
+
+  private requestConfirmation(
+    proposal: ActionProposal,
+    target?: TextHandoffTarget,
+  ): PendingConfirmation {
+    this.pruneConfirmations()
+    const now = Date.now()
+    const pending: PendingConfirmation = {
+      id: randomUUID(),
+      proposal,
+      action: proposal.action,
+      createdAt: now,
+      expiresAt: now + 60_000,
+      target,
+    }
+    this.pendingConfirmations.set(pending.id, pending)
+    return pending
+  }
+
+  private async finalizePlan(plan: ActionPlan): Promise<ActionPlan> {
+    if (plan.kind !== 'action') return plan
+    const definition = this.registry.get(plan.proposal.action.type)
+    if (!definition) return plan
+
+    const decision = this.policy.evaluate(definition)
+    if (decision.allowed) return plan
+    if (!decision.requiresConfirmation) {
+      return { kind: 'unsupported', message: decision.reason ?? 'That action is blocked.' }
+    }
+
+    let target: TextHandoffTarget | undefined
+    if (plan.proposal.action.type === 'type_text') {
+      if (!this.textHandoff) {
+        return { kind: 'unsupported', message: 'Generic text insertion is unavailable.' }
+      }
+      const captured = await this.textHandoff.captureForeground()
+      if (!captured) {
+        return {
+          kind: 'unsupported',
+          message: 'Focus the app you want me to type into, then ask again.',
+        }
+      }
+      target = captured
+    }
+
+    const pending = this.requestConfirmation(plan.proposal, target)
+    return {
+      kind: 'confirmation',
+      confirmationId: pending.id,
+      proposal: pending.proposal,
+      message: this.confirmationMessage(pending),
+      expiresAt: pending.expiresAt,
+      target: target
+        ? { title: target.title, processName: target.processName }
+        : undefined,
+    }
+  }
+
+  async confirm(confirmationId: string): Promise<ActionExecutionResult> {
+    this.pruneConfirmations()
+    const pending = this.pendingConfirmations.get(confirmationId)
+    if (!pending) {
+      return { ok: false, message: 'That confirmation expired or was canceled.' }
+    }
+    this.pendingConfirmations.delete(confirmationId)
+    return this.executeValidated(pending.action, pending.target)
+  }
+
+  cancelConfirmation(confirmationId: string): boolean {
+    this.pruneConfirmations()
+    return this.pendingConfirmations.delete(confirmationId)
+  }
+
   async plan(transcript: string): Promise<ActionPlan> {
+    return this.finalizePlan(await this.planInternal(transcript))
+  }
+
+  private async planInternal(transcript: string): Promise<ActionPlan> {
     const messagePlan = await this.planMessageCommand(transcript)
     if (messagePlan) return messagePlan
+    const textHandoffPlan = parseTextHandoffCommand(transcript)
+    if (textHandoffPlan) return textHandoffPlan
     const researchPlan = parseResearchCommand(transcript)
     if (researchPlan) return researchPlan
     const codingAgentPlan = parseCodingAgentCommand(transcript)
@@ -1059,6 +1226,13 @@ export class ActionService {
       return { ok: false, message: decision.reason ?? 'The action was blocked by policy.' }
     }
 
+    return this.executeValidated(action)
+  }
+
+  private async executeValidated(
+    action: AssistantAction,
+    target?: TextHandoffTarget,
+  ): Promise<ActionExecutionResult> {
     if (action.type === 'open_url') {
       try {
         await this.desktop.openUrl(action.url)
@@ -1081,6 +1255,27 @@ export class ActionService {
             error instanceof Error && error.message
               ? error.message
               : 'Windows could not open that file or folder.',
+        }
+      }
+    }
+
+    if (action.type === 'type_text') {
+      if (!this.textHandoff) {
+        return { ok: false, message: 'Generic text insertion is unavailable.' }
+      }
+      if (!target) {
+        return { ok: false, message: 'I could not determine which window to type into.' }
+      }
+      try {
+        const result = await this.textHandoff.insert(action.text, target)
+        return { ok: true, message: `Typed the text into ${result.title}.` }
+      } catch (error) {
+        return {
+          ok: false,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : 'The text could not be inserted.',
         }
       }
     }

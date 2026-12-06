@@ -185,6 +185,10 @@ kbd { font-family: inherit; }
 .candidate-main strong { font-size: 10px; font-weight: 550; }
 .candidate-main code { color: var(--muted); font-size: 8px; overflow-wrap: anywhere; }
 .candidate-help { display: block; margin-top: 8px; color: var(--subtle); font-size: 8px; }
+.confirmation-card { width: 100%; margin-top: 9px; padding: 13px 14px; border: 1px solid rgba(255, 201, 120, 0.22); border-radius: 12px; background: rgba(255, 201, 120, 0.05); }
+.confirmation-card > p { margin: 8px 0 10px; color: #d8c7a9; font-size: 10px; line-height: 1.5; }
+.confirmation-card > code { display: block; margin-bottom: 8px; color: var(--accent); font-size: 9px; overflow-wrap: anywhere; }
+.confirmation-actions { display: flex; align-items: center; gap: 12px; margin-top: 11px; }
 .speaker-label { color: #68705f; font-size: 7px; }
 .speech-controls { display: flex; gap: 15px; margin-top: 9px; }
 .error-card { border-color: rgba(255, 154, 142, 0.2); background: rgba(255, 154, 142, 0.045); }

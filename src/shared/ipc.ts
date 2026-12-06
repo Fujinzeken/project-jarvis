@@ -10,6 +10,8 @@ export const IPC = {
   planAction: 'actions:plan',
   executeAction: 'actions:execute',
   followUpAction: 'actions:follow-up',
+  confirmAction: 'actions:confirm',
+  cancelConfirmation: 'actions:cancel-confirmation',
   conversationRespond: 'conversation:respond',
   chooseDirectory: 'projects:choose-directory',
   globalHold: 'voice:hold',

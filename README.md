@@ -103,6 +103,20 @@ Jarvis searches file and folder names with fuzzy token matching, shows a selecti
 
 Workspace roots remain user-controlled in Settings and in first-run onboarding. Indexed OS-wide search is still planned.
 
+### Type into the active app
+
+Jarvis can hand dictated text to the app that was focused when you made the request:
+
+- “Type this: The deployment is finished.”
+- “Paste this into the active app: Reviewed and approved.”
+- “Write this: Next step is the camera calibration.”
+
+Before inserting anything, Jarvis shows the exact text, the captured target window, and asks for approval. You can say “approve” or “cancel”, or use the buttons. The confirmation expires after 60 seconds.
+
+On approval, Jarvis restores focus to the captured window, refuses password fields and non-text controls, pastes the text through the clipboard, and verifies that the target control changed when it exposes text for verification. The clipboard is restored afterward.
+
+This is a medium-risk action and is not available for autonomous model selection. If Jarvis itself is the foreground window when the request is made, ask again with the target app focused—otherwise Jarvis cannot know where the text belongs.
+
 ### Structured tool layer
 
 Jarvis now exposes typed tools to the model instead of asking it to emit a bespoke JSON plan:
@@ -203,7 +217,7 @@ npm test
 npm run build
 ```
 
-Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, structured tool definitions and hidden-tool rejection, tool-call parsing, bounded follow-up history, onboarding migration, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode status/project/session/option commands, OpenCode local API session lookup/send/read, focus-free send and read fallbacks, draft refusal and explicit draft replacement, latest-message-only option safety, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. OpenCode status, project/session switching, draft refusal and clear-and-send were verified live against the running desktop app; the test prompt asked the agent to reply “OK” without modifying files. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
+Tests cover request state transitions, recording and transcription cancellation, stale responses, speech controls, conversation context/expiry, provider failures, automatic cloud/local selection, OpenAI request/error mapping, encrypted credential storage, contact/platform memory, ambiguous Telegram contacts, IPC schema limits, URL/project/terminal/app planning, structured tool definitions and hidden-tool rejection, tool-call parsing, bounded follow-up history, onboarding migration, local file search and safe-path rejection, explicit Telegram message parsing, OpenCode status/project/session/option commands, OpenCode local API session lookup/send/read, focus-free send and read fallbacks, draft refusal and explicit draft replacement, latest-message-only option safety, confirmation approval/cancel and expiry handling, generic text handoff parsing and target capture, Playwright research-provider injection, workspace-root discovery, ambiguous-name clarification, similar-folder suggestions, ordinal follow-up selection, policy/execution, unsafe URL rejection, and the Windows provider with a mocked process runner. Telegram sending was also verified live with a clearly labeled test message to a consenting test contact through the logged-in desktop app. OpenCode status, project/session switching, draft refusal and clear-and-send were verified live against the running desktop app; the test prompt asked the agent to reply "OK" without modifying files. Generic text handoff was verified live by approving insertion into a temporary Notepad tab and confirming the control contained the test sentence; that tab was then closed without saving. Real Windows integration opened the discovered `Desktop\work\text-to-audio` folder in VS Code and launched a terminal at a tested project folder. The Windows TTS helper has also been launched directly and verified to play and emit its completion event. Native hold-Ctrl events and real `System.Speech` have also been smoke-tested end to end using a locally spoken test phrase captured by the microphone; no mock server or API was involved. The synthetic phrase was recognized imperfectly, so automated/process checks do not substitute for a real-voice accuracy test. Real OpenAI calls require your key and network access.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and security boundaries, and [TODO.md](./TODO.md) for the roadmap and remaining MVP gaps.
 

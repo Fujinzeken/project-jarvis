@@ -7,6 +7,7 @@ import type {
   AssistantAction,
   ClarificationActionType,
   ClarificationCandidate,
+  ConfirmationTarget,
   SendMessageClarificationContext,
 } from '../../shared/actions'
 import {
@@ -52,6 +53,25 @@ export interface ClarificationView {
   actionType: ClarificationActionType
   candidates: ClarificationCandidate[]
   sendContext?: SendMessageClarificationContext
+}
+
+export interface ConfirmationView {
+  confirmationId: string
+  proposal: ActionProposal
+  message: string
+  expiresAt: number
+  target?: ConfirmationTarget
+}
+
+function confirmationIntent(transcript: string): 'approve' | 'cancel' | null {
+  const text = transcript.trim().toLowerCase().replace(/[.?!]+$/, '')
+  if (/^(?:approve|confirm|yes|yeah|do it|insert it|type it|go ahead|okay|ok)$/.test(text)) {
+    return 'approve'
+  }
+  if (/^(?:cancel|no|stop|don't|do not|never mind|nevermind)$/.test(text)) {
+    return 'cancel'
+  }
+  return null
 }
 
 function compact(value: string): string {
@@ -133,6 +153,7 @@ export interface AssistantStoreState {
   response: string
   lastAction: ActionView | null
   pendingClarification: ClarificationView | null
+  pendingConfirmation: ConfirmationView | null
   error: string | null
   notice: string | null
   speechPaused: boolean
@@ -151,6 +172,8 @@ export interface AssistantStoreState {
   handleGlobalHold: (phase: GlobalHoldPhase) => void
   setHotkeyStatus: (status: HotkeyStatus) => void
   chooseClarification: (candidate: ClarificationCandidate) => Promise<void>
+  confirmAction: () => Promise<void>
+  cancelConfirmation: () => Promise<void>
   cancel: () => void
   stopSpeaking: () => void
   replaySpeaking: () => void
@@ -174,7 +197,30 @@ export function createAssistantStore(services: AssistantServices) {
     let captureSession: CaptureSession | null = null
     let transcriptionId: string | null = null
     let finishRequested = false
+    let confirmationTimer: ReturnType<typeof setTimeout> | null = null
     const createRequestId = services.createRequestId ?? (() => crypto.randomUUID())
+
+    const clearConfirmationTimer = () => {
+      if (confirmationTimer) {
+        clearTimeout(confirmationTimer)
+        confirmationTimer = null
+      }
+    }
+
+    const setPendingConfirmation = (pending: ConfirmationView | null) => {
+      clearConfirmationTimer()
+      if (pending) {
+        confirmationTimer = setTimeout(() => {
+          if (get().pendingConfirmation?.confirmationId === pending.confirmationId) {
+            set({
+              pendingConfirmation: null,
+              notice: 'That confirmation expired. Ask again if you still want it.',
+            })
+          }
+        }, Math.max(0, pending.expiresAt - Date.now()))
+      }
+      set({ pendingConfirmation: pending })
+    }
 
     const fail = (message: string) => {
       set({ status: 'error', error: message, notice: null, speechPaused: false })
@@ -242,6 +288,7 @@ export function createAssistantStore(services: AssistantServices) {
       response: '',
       lastAction: null,
       pendingClarification: null,
+      pendingConfirmation: null,
       error: null,
       notice: null,
       speechPaused: false,
@@ -377,6 +424,24 @@ export function createAssistantStore(services: AssistantServices) {
 
           set({ transcript, error: null, notice: null, status: 'planning', lastAction: null })
 
+          const confirmation = get().pendingConfirmation
+          if (confirmation) {
+            const intent = confirmationIntent(transcript)
+            if (intent === 'approve') {
+              await get().confirmAction()
+              return
+            }
+            if (intent === 'cancel') {
+              await get().cancelConfirmation()
+              return
+            }
+            const response = 'Say approve to insert the text, or cancel.'
+            set({ response, error: null, notice: null })
+            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+            else set({ status: 'idle' })
+            return
+          }
+
           const pending = get().pendingClarification
           if (pending) {
             const selected = selectClarificationCandidate(pending.candidates, transcript)
@@ -416,6 +481,19 @@ export function createAssistantStore(services: AssistantServices) {
             const result = await runActionChain(plan.proposal, transcript, activeOperation)
             if (!result) return
             response = result
+          } else if (plan.kind === 'confirmation') {
+            response = plan.message
+            setPendingConfirmation({
+              confirmationId: plan.confirmationId,
+              proposal: plan.proposal,
+              message: plan.message,
+              expiresAt: plan.expiresAt,
+              target: plan.target,
+            })
+            set({ response, error: null, notice: null })
+            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+            else set({ status: 'idle' })
+            return
           } else if (plan.kind === 'clarification') {
             response = plan.message
             set({
@@ -505,8 +583,72 @@ export function createAssistantStore(services: AssistantServices) {
         else set({ status: 'idle' })
       },
 
+      confirmAction: async () => {
+        const pending = get().pendingConfirmation
+        if (!pending) return
+        const activeOperation = ++operation
+        clearConfirmationTimer()
+        services.tts.stop()
+        set({
+          pendingConfirmation: null,
+          status: 'executing',
+          lastAction: { ...pending.proposal, status: 'executing' },
+          error: null,
+          notice: null,
+        })
+
+        try {
+          const result = await services.actions.confirm(pending.confirmationId)
+          if (operation !== activeOperation) return
+          if (!result.ok) {
+            set({
+              lastAction: { ...pending.proposal, status: 'failed', message: result.message },
+            })
+            fail(result.message)
+            return
+          }
+          set({
+            lastAction: { ...pending.proposal, status: 'completed', message: result.message },
+            response: result.message,
+            error: null,
+            notice: null,
+          })
+          if (get().settings.speechEnabled) await speakResponse(result.message, activeOperation)
+          else set({ status: 'idle' })
+        } catch (error) {
+          if (operation === activeOperation) {
+            fail(errorMessage(error, 'The confirmed action could not be completed.'))
+          }
+        }
+      },
+
+      cancelConfirmation: async () => {
+        const pending = get().pendingConfirmation
+        if (!pending) return
+        clearConfirmationTimer()
+        set({ pendingConfirmation: null, error: null, notice: null })
+        await services.actions.cancelConfirmation(pending.confirmationId).catch(() => false)
+
+        const response = 'Canceled.'
+        set({ response })
+        if (get().settings.speechEnabled) {
+          const activeOperation = ++operation
+          services.tts.stop()
+          await speakResponse(response, activeOperation)
+        } else {
+          set({ status: 'idle' })
+        }
+      },
+
       cancel: () => {
         const previousStatus = get().status
+        const pendingConfirmation = get().pendingConfirmation
+        if (pendingConfirmation) {
+          void services.actions
+            .cancelConfirmation(pendingConfirmation.confirmationId)
+            .catch(() => false)
+        }
+        clearConfirmationTimer()
         ++operation
         finishRequested = false
         captureSession?.cancel()
@@ -518,6 +660,7 @@ export function createAssistantStore(services: AssistantServices) {
           status: 'idle',
           lastAction: null,
           pendingClarification: null,
+          pendingConfirmation: null,
           error: null,
           notice: previousStatus === 'idle' ? null : 'Request canceled.',
           speechPaused: false,

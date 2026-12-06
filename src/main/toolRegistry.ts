@@ -289,6 +289,31 @@ export class ToolRegistry {
       },
     ],
     [
+      'type_text',
+      {
+        name: 'type_text',
+        description:
+          'Type text into the focused field of the active app. Requires an explicit user command and confirmation.',
+        parameters: objectParameters({
+          text: { type: 'string', description: 'Text to insert.' },
+        }),
+        risk: 'medium',
+        plannerExposed: false,
+        build(input) {
+          const parsed = z
+            .object({ text: z.string().trim().min(1).max(4_000) })
+            .strict()
+            .safeParse(input)
+          return parsed.success
+            ? parseAction({ type: 'type_text', text: parsed.data.text })
+            : null
+        },
+        summarize(action) {
+          return action.type === 'type_text' ? 'Type text into the active app' : 'Type text'
+        },
+      },
+    ],
+    [
       'open_path',
       {
         name: 'open_path',

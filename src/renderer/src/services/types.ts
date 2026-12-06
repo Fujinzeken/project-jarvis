@@ -73,6 +73,8 @@ export interface ActionService {
   plan(transcript: string): Promise<ActionPlan>
   execute(action: AssistantAction): Promise<ActionExecutionResult>
   followUp(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null>
+  confirm(confirmationId: string): Promise<ActionExecutionResult>
+  cancelConfirmation(confirmationId: string): Promise<boolean>
 }
 
 export interface ConversationService {

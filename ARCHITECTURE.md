@@ -56,6 +56,19 @@ After an action completes, a bounded follow-up may run when the transcript conta
 
 `SettingsStore` adds `onboardingComplete`. A missing settings file starts incomplete and shows the setup flow; an existing settings file without the flag is treated as already onboarded so upgrades are not interrupted. Existing installs that also lack `workspaceRoots` migrate to the previous `Desktop\Work`, `Desktop\projects` and `Desktop\mobile` folders when present, while fresh installs receive OS-known folders. The renderer shows three steps: hold-to-talk/privacy, approved workspace roots (at least one), and speech/provider configuration. **Settings → Run setup again** clears the flag. Workspace roots are revalidated in the main process exactly as before.
 
+### Confirmation state machine and text handoff
+
+Medium-risk actions are not executed directly. `ActionService.plan` wraps a proposed action in a pending confirmation when the policy says it requires approval. The pending action is held in main-process memory with a random ID, the exact action, and a 60-second expiry. The renderer receives only a confirmation ID, a display proposal, the captured target and the message. Direct `executeAction` calls for these actions are still blocked by policy; only `confirmAction(confirmationId)` can execute the stored action. `cancelConfirmation` or expiry removes it.
+
+Generic text handoff is the first confirmed action:
+
+1. The deterministic parser turns “type/paste/write/insert this …” into a `type_text` proposal.
+2. Planning captures the foreground window's handle, process ID, process name and title. If Jarvis itself is foreground, planning fails closed and asks the user to focus the target app.
+3. The renderer previews the exact text and target and waits for “approve”, “cancel”, or the buttons.
+4. On approval, `type-text.ps1` restores the captured window, verifies the focused control belongs to that process, refuses password fields and non-text controls, saves and replaces the clipboard, sends Ctrl+V, waits, restores the clipboard, and checks that the control text changed when the control exposes TextPattern or ValuePattern before reporting success.
+
+The action is medium risk and is deliberately absent from the model-selectable tool set. The confirmation flow is generic, so future medium/high-risk primitives can reuse it.
+
 ### OpenCode coding-agent bridge
 
 The OpenCode adapter is hybrid: the installed desktop app runs an authenticated local service (`opencode-cli.exe serve --service`), and `OpenCodeApi` drives it through the installed `opencode-cli.exe api` command. Windows UI Automation is used for desktop-only concerns such as reading the visible active session, opening a session tab, or creating a project session.

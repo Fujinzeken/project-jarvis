@@ -48,6 +48,7 @@ import { WebResearchService } from './researchService'
 import { SettingsStore } from './settings'
 import { SystemTextToSpeechManager } from './systemTextToSpeech'
 import { TelegramMessageService } from './telegramService'
+import { WindowsTextHandoffService } from './textHandoff'
 import {
   createSpeechToTextProvider,
   type HybridSpeechToTextProvider,
@@ -72,6 +73,9 @@ const actionStepSchema = z.object({
 const actionFollowUpSchema = z.object({
   transcript: z.string().trim().min(1).max(10_000),
   steps: z.array(actionStepSchema).max(3),
+})
+const actionConfirmationSchema = z.object({
+  confirmationId: z.string().uuid(),
 })
 const conversationSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 let mainWindow: BrowserWindow | null = null
@@ -303,6 +307,25 @@ function registerIpc(
   )
 
   ipcMain.handle(
+    IPC.confirmAction,
+    async (event, input: unknown): Promise<ActionExecutionResult> => {
+      assertTrustedSender(event)
+      const parsed = actionConfirmationSchema.safeParse(input)
+      if (!parsed.success) {
+        return { ok: false, message: 'That confirmation is invalid.' }
+      }
+      return actions.confirm(parsed.data.confirmationId)
+    },
+  )
+
+  ipcMain.handle(IPC.cancelConfirmation, (event, input: unknown): boolean => {
+    assertTrustedSender(event)
+    const parsed = actionConfirmationSchema.safeParse(input)
+    if (!parsed.success) return false
+    return actions.cancelConfirmation(parsed.data.confirmationId)
+  })
+
+  ipcMain.handle(
     IPC.conversationRespond,
     async (event, input: unknown): Promise<ConversationResult> => {
       assertTrustedSender(event)
@@ -405,6 +428,7 @@ if (app.requestSingleInstanceLock()) {
   const projectResolver = new WorkspaceProjectResolver(() => settings.get().workspaceRoots)
   const fileResolver = new FileResolver(() => settings.get().workspaceRoots)
   const apps = new WindowsAppService()
+  const textHandoff = new WindowsTextHandoffService()
   const telegram = new TelegramMessageService()
   const researcher = new WebResearchService(() => credentials.getApiKey())
   const conversation = new ConversationService(() => credentials.getApiKey())
@@ -433,6 +457,8 @@ if (app.requestSingleInstanceLock()) {
     researcher,
     openCode,
     fileResolver,
+    undefined,
+    textHandoff,
   )
   const hotkeys = new HoldShortcutManager(
     (phase) => mainWindow?.webContents.send(IPC.globalHold, phase),
