@@ -56,6 +56,12 @@ After an action completes, a bounded follow-up may run when the transcript conta
 
 `SettingsStore` adds `onboardingComplete`. A missing settings file starts incomplete and shows the setup flow; an existing settings file without the flag is treated as already onboarded so upgrades are not interrupted. Existing installs that also lack `workspaceRoots` migrate to the previous `Desktop\Work`, `Desktop\projects` and `Desktop\mobile` folders when present, while fresh installs receive OS-known folders. The renderer shows three steps: hold-to-talk/privacy, approved workspace roots (at least one), and speech/provider configuration. **Settings → Run setup again** clears the flag. Workspace roots are revalidated in the main process exactly as before.
 
+### Transcript review and retry
+
+Transcription and request processing are separate store operations. `finishListening` produces a transcript, then either calls the shared `processTranscript` path immediately or enters a `reviewing` state when `reviewTranscript` is enabled. In review mode the transcript card becomes an editable textarea with **Run** and **Re-record**; Run feeds the corrected text into the same planner/executor path.
+
+`beginTranscriptEdit` cancels in-flight planning or speech and reopens the transcript for editing. After a failed request, **Edit** and **Retry** are available without enabling review mode. Retry is not shown after a successful action, so a completed message or other side effect is not accidentally repeated. Clarification and confirmation handling still runs inside `processTranscript`, so corrected text can resolve those states normally.
+
 ### Confirmation state machine and text handoff
 
 Medium-risk actions are not executed directly. `ActionService.plan` wraps a proposed action in a pending confirmation when the policy says it requires approval. The pending action is held in main-process memory with a random ID, the exact action, and a 60-second expiry. The renderer receives only a confirmation ID, a display proposal, the captured target and the message. Direct `executeAction` calls for these actions are still blocked by policy; only `confirmAction(confirmationId)` can execute the stored action. `cancelConfirmation` or expiry removes it.

@@ -52,6 +52,7 @@ Legend:
 - [x] Configurable project aliases/workspace roots
 - [x] Generic clipboard/text handoff to the active application, with target capture, preview and approval
 - [x] Remember the hold-start target window and focus named running apps for text handoff
+- [x] Editable transcript review, Run/Re-record, and retry after failure
 - [~] Latency and error feedback improvements
 - [ ] Repeatable daily workflow test suite across foreground applications
 
@@ -72,7 +73,7 @@ Legend:
 ### MVP acceptance criteria
 
 - [x] Push-to-talk implemented globally; needs broader foreground-app testing
-- [ ] Accurate transcription with an easy correction/retry path
+- [x] Accurate transcription with an easy correction/retry path
 - [x] Open project, terminal and URL
 - [x] No arbitrary shell execution
 - [x] Speak response and stop immediately
@@ -159,7 +160,7 @@ These are extensions beyond the original MVP milestones.
 
 ## Original MVP gaps
 
-- [ ] Editable transcript and “retry request” before execution
+- [x] Editable transcript and “retry request” before execution
 - [x] Generic `type_text`/clipboard handoff with explicit target and preview
 - [x] First-run workspace-root onboarding for new users
 - [ ] OS search index integration for indexed machine-wide discovery

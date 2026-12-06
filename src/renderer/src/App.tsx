@@ -7,6 +7,7 @@ const STATUS_COPY = {
   idle: { label: 'Ready', detail: 'Hold Ctrl and speak.' },
   listening: { label: 'Listening', detail: 'Release Ctrl when you’re done.' },
   transcribing: { label: 'Transcribing', detail: 'Turning your voice into text…' },
+  reviewing: { label: 'Review transcript', detail: 'Correct the text, then press Run.' },
   planning: { label: 'Planning', detail: 'Understanding what you asked for.' },
   executing: { label: 'Executing', detail: 'Carrying out the approved action.' },
   speaking: { label: 'Speaking', detail: 'Reading the response aloud.' },
@@ -272,6 +273,23 @@ function SettingsPanel() {
 
         <div className="setting-row">
           <div>
+            <label htmlFor="review-transcript">Review transcript before running</label>
+            <p>Show an editable transcript and wait for Run instead of executing immediately. Edit and Retry remain available when this is off.</p>
+          </div>
+          <button
+            id="review-transcript"
+            className={`switch ${settings.reviewTranscript ? 'on' : ''}`}
+            role="switch"
+            aria-checked={settings.reviewTranscript}
+            disabled={saving}
+            onClick={() => void update({ reviewTranscript: !settings.reviewTranscript })}
+          >
+            <span />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
             <label htmlFor="speech-enabled">Spoken responses</label>
             <p>Use the installed system voice to read responses aloud.</p>
             <button className="text-button" onClick={testVoice}>Test system voice</button>
@@ -516,6 +534,9 @@ export function App() {
   const pendingConfirmation = useAssistantStore((state) => state.pendingConfirmation)
   const confirmAction = useAssistantStore((state) => state.confirmAction)
   const cancelConfirmation = useAssistantStore((state) => state.cancelConfirmation)
+  const runTranscript = useAssistantStore((state) => state.runTranscript)
+  const beginTranscriptEdit = useAssistantStore((state) => state.beginTranscriptEdit)
+  const setTranscript = useAssistantStore((state) => state.setTranscript)
   const error = useAssistantStore((state) => state.error)
   const notice = useAssistantStore((state) => state.notice)
   const speechPaused = useAssistantStore((state) => state.speechPaused)
@@ -597,7 +618,7 @@ export function App() {
             {statusCopy.label}
           </div>
           <h2>{statusCopy.detail}</h2>
-          <p>{status === 'idle' ? 'Hold, speak, and release. Try “Open localhost:3000 in my browser.”' : status === 'error' ? 'Review the message below, then try again.' : 'You can cancel at any time.'}</p>
+          <p>{status === 'idle' ? 'Hold, speak, and release. Try “Open localhost:3000 in my browser.”' : status === 'error' ? 'Review the message below, then try again.' : status === 'reviewing' ? 'Edit the transcript above, then press Run or Re-record.' : 'You can cancel at any time.'}</p>
         </div>
 
         {status === 'listening' && <Waveform />}
@@ -625,9 +646,11 @@ export function App() {
                 ? 'Planning…'
                 : status === 'executing'
                   ? 'Executing…'
-                  : status === 'speaking'
-                    ? 'New voice request'
-                    : 'Start talking'}
+                  : status === 'reviewing'
+                    ? 'Re-record'
+                    : status === 'speaking'
+                      ? 'New voice request'
+                      : 'Start talking'}
         </button>
         <span className="shortcut-hint">
           <kbd>{hotkey?.label ?? 'Hold Ctrl'}</kbd>
@@ -646,9 +669,42 @@ export function App() {
 
         <section className={`transcript-card ${transcript ? 'has-content' : ''}`} aria-label="Transcript">
           <div className="card-label"><span>YOUR VOICE</span>{transcript && <span className="tiny-check">✓</span>}</div>
-          <p aria-live="polite">
-            {transcript || (status === 'listening' ? 'Your words will appear here after you finish.' : status === 'transcribing' ? 'Listening back to the recording…' : 'Your transcript will appear here.')}
-          </p>
+          {status === 'reviewing' ? (
+            <>
+              <textarea
+                className="transcript-editor"
+                aria-label="Edit transcript"
+                value={transcript}
+                onChange={(event) => setTranscript(event.target.value)}
+                rows={4}
+                maxLength={10_000}
+              />
+              <div className="transcript-actions">
+                <button className="small-button" onClick={() => void runTranscript()}>
+                  Run
+                </button>
+                <button className="text-button" onClick={() => void startListening()}>
+                  Re-record
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p aria-live="polite">
+                {transcript || (status === 'listening' ? 'Your words will appear here after you finish.' : status === 'transcribing' ? 'Listening back to the recording…' : 'Your transcript will appear here.')}
+              </p>
+              {transcript && status === 'error' && !pendingConfirmation && !pendingClarification && (
+                <div className="transcript-actions">
+                  <button className="text-button" onClick={beginTranscriptEdit}>
+                    Edit
+                  </button>
+                  <button className="text-button" onClick={() => void runTranscript()}>
+                    Retry
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </section>
 
         {pendingConfirmation && (

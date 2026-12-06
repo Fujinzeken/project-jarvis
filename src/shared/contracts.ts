@@ -16,6 +16,7 @@ export { IPC } from './ipc'
 
 export const settingsSchema = z.object({
   speechEnabled: z.boolean(),
+  reviewTranscript: z.boolean(),
   projects: z.array(projectSchema).max(20),
   workspaceRoots: z.array(z.string().trim().min(3).max(500)).max(10),
   onboardingComplete: z.boolean(),

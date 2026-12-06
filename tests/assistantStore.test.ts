@@ -20,6 +20,7 @@ import type {
 const REQUEST_ID = '6d28f90f-37b1-4f3b-a767-f49f79195c72'
 const DEFAULT_SETTINGS: AppSettings = {
   speechEnabled: true,
+  reviewTranscript: false,
   projects: [],
   workspaceRoots: [],
   onboardingComplete: true,
@@ -374,6 +375,65 @@ describe('assistant request lifecycle', () => {
     expect(speak).toHaveBeenCalledWith(
       'Opened example.com in your browser. Opened a terminal in AudioNarrator.',
     )
+  })
+
+  it('holds a transcript for review and runs the corrected text', async () => {
+    const { store, plan, execute, transcribe, speak } = harness()
+    store.setState({ settings: { ...DEFAULT_SETTINGS, reviewTranscript: true } })
+    transcribe.mockResolvedValue({ ok: true, transcript: 'Open notepad' })
+    plan.mockResolvedValue({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_url', url: 'https://example.com/' },
+        summary: 'Open example.com in your browser',
+      },
+    })
+    execute.mockResolvedValue({ ok: true, message: 'Opened example.com in your browser.' })
+
+    await store.getState().startListening()
+    await store.getState().finishListening()
+
+    expect(store.getState().status).toBe('reviewing')
+    expect(store.getState().transcript).toBe('Open notepad')
+    expect(plan).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+
+    store.getState().setTranscript('Open example dot com')
+    await store.getState().runTranscript()
+
+    expect(plan).toHaveBeenCalledWith('Open example dot com')
+    expect(execute).toHaveBeenCalledWith({
+      type: 'open_url',
+      url: 'https://example.com/',
+    })
+    expect(store.getState().response).toBe('Opened example.com in your browser.')
+    expect(speak).toHaveBeenCalledWith('Opened example.com in your browser.')
+  })
+
+  it('can reopen the transcript for editing and retry it', async () => {
+    const { store, plan, execute, transcribe, speak } = harness()
+    transcribe.mockResolvedValue({ ok: true, transcript: 'Open notepad' })
+    plan.mockResolvedValue({
+      kind: 'action',
+      proposal: {
+        action: { type: 'open_url', url: 'https://example.com/' },
+        summary: 'Open example.com in your browser',
+      },
+    })
+    execute.mockResolvedValue({ ok: true, message: 'Opened example.com in your browser.' })
+
+    await store.getState().startListening()
+    await store.getState().finishListening()
+    expect(store.getState().status).toBe('idle')
+
+    store.getState().beginTranscriptEdit()
+    expect(store.getState().status).toBe('reviewing')
+    store.getState().setTranscript('Open example dot com')
+    await store.getState().runTranscript()
+
+    expect(plan).toHaveBeenLastCalledWith('Open example dot com')
+    expect(store.getState().response).toBe('Opened example.com in your browser.')
+    expect(speak).toHaveBeenLastCalledWith('Opened example.com in your browser.')
   })
 
   it('waits for confirmation before executing a text handoff', async () => {

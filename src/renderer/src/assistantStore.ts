@@ -36,6 +36,7 @@ export type AssistantStatus =
   | 'idle'
   | 'listening'
   | 'transcribing'
+  | 'reviewing'
   | 'planning'
   | 'executing'
   | 'speaking'
@@ -174,6 +175,9 @@ export interface AssistantStoreState {
   chooseClarification: (candidate: ClarificationCandidate) => Promise<void>
   confirmAction: () => Promise<void>
   cancelConfirmation: () => Promise<void>
+  runTranscript: (text?: string) => Promise<void>
+  beginTranscriptEdit: () => void
+  setTranscript: (text: string) => void
   cancel: () => void
   stopSpeaking: () => void
   replaySpeaking: () => void
@@ -282,6 +286,113 @@ export function createAssistantStore(services: AssistantServices) {
       return steps.map((step) => step.result.message).join(' ')
     }
 
+    const processTranscript = async (
+      transcript: string,
+      activeOperation: number,
+    ): Promise<void> => {
+      const confirmation = get().pendingConfirmation
+      if (confirmation) {
+        const intent = confirmationIntent(transcript)
+        if (intent === 'approve') {
+          await get().confirmAction()
+          return
+        }
+        if (intent === 'cancel') {
+          await get().cancelConfirmation()
+          return
+        }
+        const response = 'Say approve to insert the text, or cancel.'
+        set({ response, error: null, notice: null })
+        if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+        else set({ status: 'idle' })
+        return
+      }
+
+      const pending = get().pendingClarification
+      if (pending) {
+        const selected = selectClarificationCandidate(pending.candidates, transcript)
+        if (selected) {
+          const selectedAction = clarificationAction(
+            pending.actionType,
+            selected,
+            pending.sendContext,
+          )
+          if (!selectedAction) {
+            set({ pendingClarification: null })
+            fail('That clarification is missing its message details.')
+            return
+          }
+          set({ pendingClarification: null })
+          const result = await runProposal(
+            {
+              action: selectedAction,
+              summary: clarificationSummary(pending.actionType, selected),
+            },
+            activeOperation,
+          )
+          if (!result) return
+          set({ response: result.message, error: null, notice: null })
+          if (get().settings.speechEnabled) await speakResponse(result.message, activeOperation)
+          else set({ status: 'idle' })
+          return
+        }
+        set({ pendingClarification: null })
+      }
+
+      const plan = await services.actions.plan(transcript)
+      if (operation !== activeOperation) return
+
+      let response: string
+      if (plan.kind === 'action') {
+        const result = await runActionChain(plan.proposal, transcript, activeOperation)
+        if (!result) return
+        response = result
+      } else if (plan.kind === 'confirmation') {
+        response = plan.message
+        setPendingConfirmation({
+          confirmationId: plan.confirmationId,
+          proposal: plan.proposal,
+          message: plan.message,
+          expiresAt: plan.expiresAt,
+          target: plan.target,
+        })
+        set({ response, error: null, notice: null })
+        if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+        else set({ status: 'idle' })
+        return
+      } else if (plan.kind === 'clarification') {
+        response = plan.message
+        set({
+          pendingClarification: {
+            message: plan.message,
+            actionType: plan.actionType,
+            candidates: plan.candidates,
+            sendContext: plan.sendContext,
+          },
+          response,
+          error: null,
+          notice: null,
+        })
+        if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+        else set({ status: 'idle' })
+        return
+      } else if (plan.kind === 'unsupported') {
+        response = plan.message
+      } else {
+        const conversation = await services.conversation.respond(transcript)
+        if (operation !== activeOperation) return
+        if (!conversation.ok) {
+          fail(conversation.message)
+          return
+        }
+        response = conversation.text
+      }
+
+      set({ response, error: null, notice: null })
+      if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
+      else set({ status: 'idle' })
+    }
+
     return {
       status: 'idle',
       transcript: '',
@@ -297,6 +408,7 @@ export function createAssistantStore(services: AssistantServices) {
       settingsError: null,
       settings: {
         speechEnabled: true,
+        reviewTranscript: false,
         projects: [],
         workspaceRoots: [],
         onboardingComplete: false,
@@ -422,109 +534,19 @@ export function createAssistantStore(services: AssistantServices) {
             return
           }
 
-          set({ transcript, error: null, notice: null, status: 'planning', lastAction: null })
-
-          const confirmation = get().pendingConfirmation
-          if (confirmation) {
-            const intent = confirmationIntent(transcript)
-            if (intent === 'approve') {
-              await get().confirmAction()
-              return
-            }
-            if (intent === 'cancel') {
-              await get().cancelConfirmation()
-              return
-            }
-            const response = 'Say approve to insert the text, or cancel.'
-            set({ response, error: null, notice: null })
-            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
-            else set({ status: 'idle' })
-            return
-          }
-
-          const pending = get().pendingClarification
-          if (pending) {
-            const selected = selectClarificationCandidate(pending.candidates, transcript)
-            if (selected) {
-              const selectedAction = clarificationAction(
-                pending.actionType,
-                selected,
-                pending.sendContext,
-              )
-              if (!selectedAction) {
-                set({ pendingClarification: null })
-                fail('That clarification is missing its message details.')
-                return
-              }
-              set({ pendingClarification: null })
-              const result = await runProposal(
-                {
-                  action: selectedAction,
-                  summary: clarificationSummary(pending.actionType, selected),
-                },
-                activeOperation,
-              )
-              if (!result) return
-              set({ response: result.message, error: null, notice: null })
-              if (get().settings.speechEnabled) await speakResponse(result.message, activeOperation)
-              else set({ status: 'idle' })
-              return
-            }
-            set({ pendingClarification: null })
-          }
-
-          const plan = await services.actions.plan(transcript)
-          if (operation !== activeOperation) return
-
-          let response: string
-          if (plan.kind === 'action') {
-            const result = await runActionChain(plan.proposal, transcript, activeOperation)
-            if (!result) return
-            response = result
-          } else if (plan.kind === 'confirmation') {
-            response = plan.message
-            setPendingConfirmation({
-              confirmationId: plan.confirmationId,
-              proposal: plan.proposal,
-              message: plan.message,
-              expiresAt: plan.expiresAt,
-              target: plan.target,
-            })
-            set({ response, error: null, notice: null })
-            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
-            else set({ status: 'idle' })
-            return
-          } else if (plan.kind === 'clarification') {
-            response = plan.message
+          if (get().settings.reviewTranscript) {
             set({
-              pendingClarification: {
-                message: plan.message,
-                actionType: plan.actionType,
-                candidates: plan.candidates,
-                sendContext: plan.sendContext,
-              },
-              response,
+              transcript,
+              status: 'reviewing',
               error: null,
               notice: null,
+              lastAction: null,
             })
-            if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
-            else set({ status: 'idle' })
             return
-          } else if (plan.kind === 'unsupported') {
-            response = plan.message
-          } else {
-            const conversation = await services.conversation.respond(transcript)
-            if (operation !== activeOperation) return
-            if (!conversation.ok) {
-              fail(conversation.message)
-              return
-            }
-            response = conversation.text
           }
 
-          set({ response, error: null, notice: null })
-          if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
-          else set({ status: 'idle' })
+          set({ transcript, error: null, notice: null, status: 'planning', lastAction: null })
+          await processTranscript(transcript, activeOperation)
         } catch (error) {
           if (operation === activeOperation) {
             fail(errorMessage(error, 'The request could not be completed. Please try again.'))
@@ -639,6 +661,58 @@ export function createAssistantStore(services: AssistantServices) {
           set({ status: 'idle' })
         }
       },
+
+      runTranscript: async (text?: string) => {
+        const transcript = (text ?? get().transcript).trim()
+        if (!transcript) {
+          fail('There is no transcript to run.')
+          return
+        }
+        const status = get().status
+        if (status === 'listening' || status === 'transcribing') return
+
+        const activeOperation = ++operation
+        services.tts.stop()
+        set({
+          transcript,
+          status: 'planning',
+          error: null,
+          notice: null,
+          lastAction: null,
+        })
+        try {
+          await processTranscript(transcript, activeOperation)
+        } catch (error) {
+          if (operation === activeOperation) {
+            fail(errorMessage(error, 'The corrected request could not be completed.'))
+          }
+        }
+      },
+
+      beginTranscriptEdit: () => {
+        const status = get().status
+        if (
+          status === 'listening' ||
+          status === 'transcribing' ||
+          status === 'executing' ||
+          get().pendingConfirmation ||
+          get().pendingClarification
+        ) {
+          return
+        }
+        ++operation
+        captureSession?.cancel()
+        captureSession = null
+        services.tts.stop()
+        set({
+          status: 'reviewing',
+          error: null,
+          notice: null,
+          lastAction: null,
+        })
+      },
+
+      setTranscript: (text) => set({ transcript: text.slice(0, 10_000) }),
 
       cancel: () => {
         const previousStatus = get().status
