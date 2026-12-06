@@ -57,12 +57,10 @@ Legend:
 
 ### Milestone 4 — External workflows
 
-- [x] Telegram Desktop integration through Windows UI Automation
+- [x] First external integration: Telegram Desktop through Windows UI Automation
 - [x] Explicit Telegram message sending
 - [x] Telegram contact search, ambiguity clarification and learned alias/platform memory
 - [x] Browser research: open Google, read result page, summarize and speak
-- [ ] Research → summary → Telegram draft workflow
-- [ ] Generic messaging adapter beyond Telegram
 
 ### Original developer workflows
 
@@ -95,14 +93,18 @@ Legend:
 - [ ] Local CLI/server API adapters for OpenCode and Claude Code
 - [ ] SQLite persistent memory with FTS and task summaries
 
-## Now — highest priority
+## Post-milestone workflows — extensions
 
-- [ ] **Research → summary → Telegram draft workflow**
-  - Run the existing web research step
-  - Pass the generated summary into the message composer
-  - Resolve the recipient and platform
-  - Show the exact generated message before sending
-  - Send only after confirmation because the body was model-generated
+These are extensions beyond the original MVP milestones.
+
+- [ ] **General research workflow** — research is not Telegram-specific
+  - [x] Research a topic and speak the answer without sending anything
+  - [ ] Show source titles and links
+  - [ ] Copy the research summary to the clipboard
+  - [ ] Hand the summary to any configured message provider as a draft (Telegram first, not Telegram-only)
+  - [ ] Save the summary to a note or file
+  - [ ] Show generated content for approval before sending or saving
+- [ ] Generic messaging adapter beyond Telegram
 - [ ] Short-term task context
   - Remember the current task, latest research result, selected recipient and pending draft
   - Expire context automatically
