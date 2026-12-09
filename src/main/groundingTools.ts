@@ -1,0 +1,207 @@
+import type { ClarificationCandidate } from '../shared/actions'
+
+export interface GroundingContactFinder {
+  findContacts(alias: string): Promise<{ candidates: ClarificationCandidate[]; message?: string }>
+}
+
+export interface GroundingWindowLister {
+  listOpenWindows(): Promise<ClarificationCandidate[]>
+}
+
+export interface GroundingFileSearcher {
+  search(query: string, limit?: number): Promise<
+    Array<{ name: string; path: string; score: number }>
+  >
+}
+
+export interface GroundingSessionLister {
+  listSessions(): Promise<Array<{ title: string; project?: string }>>
+}
+
+export interface GroundingDeps {
+  contacts?: GroundingContactFinder
+  windows?: GroundingWindowLister
+  files?: GroundingFileSearcher
+  sessions?: GroundingSessionLister
+}
+
+export interface GroundingToolSchema {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: Record<string, unknown>
+  }
+}
+
+function objectParameters(properties: Record<string, unknown>): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  }
+}
+
+function parseText(value: unknown, field: string): string | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  const text = record[field]
+  return typeof text === 'string' ? text.trim() : null
+}
+
+function result(value: unknown): string {
+  return JSON.stringify(value)
+}
+
+/**
+ * Read-only tools the planner can call to resolve a reference before acting.
+ * They never mutate the desktop; they only return facts the model can ground on.
+ */
+export class GroundingTools {
+  private readonly schemas: GroundingToolSchema[] = [
+    {
+      type: 'function',
+      function: {
+        name: 'find_contacts',
+        description:
+          'Look up Telegram contacts by name. Call this before send_message to resolve an ambiguous or partial name instead of guessing.',
+        parameters: objectParameters({
+          alias: { type: 'string', description: 'Contact name or partial name the user said.' },
+        }),
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'list_open_windows',
+        description:
+          'List the app windows currently open on the desktop. Use this before focus_app or type_text when the target is unclear.',
+        parameters: objectParameters({}),
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'search_files',
+        description:
+          'Search approved workspace roots for a file or folder by name. Use this before open_path or when the user refers to a file.',
+        parameters: objectParameters({
+          query: { type: 'string', description: 'File or folder name to search for.' },
+        }),
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'list_agent_sessions',
+        description:
+          'List OpenCode sessions so a session can be named precisely before open_agent_session.',
+        parameters: objectParameters({}),
+      },
+    },
+  ]
+
+  constructor(private readonly deps: GroundingDeps = {}) {}
+
+  toOpenAiTools(): GroundingToolSchema[] {
+    return this.availableSchemas()
+  }
+
+  private availableSchemas(): GroundingToolSchema[] {
+    return this.schemas.filter((schema) => {
+      switch (schema.function.name) {
+        case 'find_contacts':
+          return Boolean(this.deps.contacts)
+        case 'list_open_windows':
+          return Boolean(this.deps.windows)
+        case 'search_files':
+          return Boolean(this.deps.files)
+        case 'list_agent_sessions':
+          return Boolean(this.deps.sessions)
+        default:
+          return false
+      }
+    })
+  }
+
+  has(name: string): boolean {
+    return this.availableSchemas().some((schema) => schema.function.name === name)
+  }
+
+  async run(name: string, input: unknown): Promise<string> {
+    try {
+      switch (name) {
+        case 'find_contacts':
+          return await this.findContacts(input)
+        case 'list_open_windows':
+          return await this.listOpenWindows()
+        case 'search_files':
+          return await this.searchFiles(input)
+        case 'list_agent_sessions':
+          return await this.listAgentSessions()
+        default:
+          return result({ error: `Unknown tool: ${name}` })
+      }
+    } catch (error) {
+      return result({
+        error: error instanceof Error && error.message ? error.message : 'The lookup failed.',
+      })
+    }
+  }
+
+  private async findContacts(input: unknown): Promise<string> {
+    if (!this.deps.contacts) return result({ error: 'Contact lookup is unavailable.' })
+    const alias = parseText(input, 'alias')
+    if (!alias) return result({ error: 'A contact name is required.' })
+    const search = await this.deps.contacts.findContacts(alias)
+    if (search.candidates.length === 0) {
+      return result({
+        candidates: [],
+        note: search.message ?? `No contact matches "${alias}". Do not invent one.`,
+      })
+    }
+    return result({
+      candidates: search.candidates.map((candidate) => ({
+        name: candidate.name,
+        detail: candidate.detail,
+      })),
+    })
+  }
+
+  private async listOpenWindows(): Promise<string> {
+    if (!this.deps.windows) return result({ error: 'Window listing is unavailable.' })
+    const windows = await this.deps.windows.listOpenWindows()
+    return result({
+      windows: windows.map((window) => ({ name: window.name, detail: window.detail })),
+    })
+  }
+
+  private async searchFiles(input: unknown): Promise<string> {
+    if (!this.deps.files) return result({ error: 'File search is unavailable.' })
+    const query = parseText(input, 'query')
+    if (!query) return result({ error: 'A search query is required.' })
+    const files = await this.deps.files.search(query)
+    if (files.length === 0) {
+      return result({ files: [], note: `No file matches "${query}". Do not invent a path.` })
+    }
+    return result({
+      files: files.slice(0, 6).map((file) => ({
+        name: file.name,
+        path: file.path,
+        score: Number(file.score.toFixed(2)),
+      })),
+    })
+  }
+
+  private async listAgentSessions(): Promise<string> {
+    if (!this.deps.sessions) return result({ error: 'OpenCode session listing is unavailable.' })
+    const sessions = await this.deps.sessions.listSessions()
+    return result({
+      sessions: sessions.slice(0, 25).map((session) => ({
+        title: session.title,
+        project: session.project,
+      })),
+    })
+  }
+}

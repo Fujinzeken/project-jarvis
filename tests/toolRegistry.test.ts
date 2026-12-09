@@ -59,4 +59,42 @@ describe('tool registry', () => {
       summary: 'Focus Chrome',
     })
   })
+
+  it('exposes every registered tool to the agent runtime', () => {
+    const names = registry.toAgentTools('win32').map((tool) => tool.function.name)
+
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'send_message',
+        'send_agent_prompt',
+        'type_text',
+        'open_path',
+        'select_agent_option',
+        'open_agent_session',
+      ]),
+    )
+    expect(names).toHaveLength(registry.list().length)
+  })
+
+  it('builds high-impact proposals through the agent view only', () => {
+    const input = { platform: 'telegram', recipient: 'Mi Princesa', message: 'hello' }
+
+    expect(registry.buildProposal('send_message', input, 'win32')).toBeNull()
+    expect(registry.buildAgentProposal('send_message', input, 'win32')).toMatchObject({
+      action: { type: 'send_message', recipient: 'Mi Princesa', message: 'hello' },
+      summary: 'Send a Telegram message to Mi Princesa',
+    })
+  })
+
+  it('passes an explicit draft replacement through the agent view', () => {
+    expect(
+      registry.buildAgentProposal(
+        'send_agent_prompt',
+        { prompt: 'fix the bug', clear_draft: true },
+        'win32',
+      ),
+    ).toMatchObject({
+      action: { type: 'send_agent_prompt', prompt: 'fix the bug', clearDraft: true },
+    })
+  })
 })

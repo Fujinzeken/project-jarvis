@@ -83,6 +83,12 @@ Legend:
 
 ## Tooling and productization
 
+- [x] Unified agent runtime: one model loop over typed tools, session state and grounding tools
+- [x] Session memory: pending request slots, pronoun resolution, last recipient/app/project/session/file
+- [x] Read-only grounding tools: `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions`
+- [x] Local JSONL turn trace at `userData/logs/agent-trace.jsonl` for debugging model/tool decisions
+- [x] Removed the plan/conversation fork from the app IPC surface; every request uses the agent runtime
+- [ ] Delete the legacy regex planner internals in `actions.ts` and port their remaining tests to the agent surface
 - [x] Portable file search/resolution within approved roots
 - [x] Playwright browser extraction using installed Chrome/Edge
 - [x] Swappable search-provider interface
@@ -106,10 +112,10 @@ These are extensions beyond the original MVP milestones.
   - [ ] Save the summary to a note or file
   - [ ] Show generated content for approval before sending or saving
 - [ ] Generic messaging adapter beyond Telegram
-- [ ] Short-term task context
-  - Remember the current task, latest research result, selected recipient and pending draft
-  - Expire context automatically
-  - Support references such as “send that,” “tell him,” and “read it again”
+- [x] Short-term task context
+  - [x] Remember the current task, latest research result, selected recipient and pending draft
+  - [x] Expire context automatically
+  - [x] Support references such as “send that,” “tell him,” and “read it again”
 - [~] Typed multi-step workflow engine
   - [x] Bounded low-risk tool loop with prior-step results, duplicate rejection and a three-step cap
   - [ ] Predefined high-risk workflow templates with explicit approval
@@ -150,8 +156,8 @@ These are extensions beyond the original MVP milestones.
 
 ## Conversation and tutoring mode
 
-- [x] Classify non-command utterances as conversation instead of unsupported actions
-- [x] Add short-term in-memory conversational memory (12 turns, 15-minute expiry)
+- [x] Conversation is now the model's explicit decision, not a fallback for unmatched text
+- [x] Short-term in-memory conversational memory (16 turns, 15-minute expiry) plus referenced entities
 - [x] “Teach me about linked lists” with paced sections
 - [x] Follow-ups: “go deeper,” “give an example,” “next,” “quiz me”
 - [x] Stop/replay controls; “continue” works through conversation context

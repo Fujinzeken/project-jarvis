@@ -19,16 +19,12 @@ const api: JarvisApi = {
   speakText: (requestId: string, text: string) => ipcRenderer.invoke(IPC.speakText, { requestId, text }),
   controlSpeech: (requestId, action) =>
     ipcRenderer.invoke(IPC.controlSpeech, { requestId, action }),
-  planAction: (transcript) => ipcRenderer.invoke(IPC.planAction, { transcript }),
   executeAction: (action) => ipcRenderer.invoke(IPC.executeAction, { action }),
-  followUpAction: (transcript, steps) =>
-    ipcRenderer.invoke(IPC.followUpAction, { transcript, steps }),
   confirmAction: (confirmationId) =>
     ipcRenderer.invoke(IPC.confirmAction, { confirmationId }),
   cancelConfirmation: (confirmationId) =>
     ipcRenderer.invoke(IPC.cancelConfirmation, { confirmationId }),
-  respondToConversation: (transcript: string) =>
-    ipcRenderer.invoke(IPC.conversationRespond, { transcript }),
+  respondToAgent: (transcript: string) => ipcRenderer.invoke(IPC.agentRespond, { transcript }),
   chooseDirectory: () => ipcRenderer.invoke(IPC.chooseDirectory),
   onGlobalHold: (callback) => {
     const listener = (_event: IpcRendererEvent, phase: GlobalHoldPhase) => callback(phase)

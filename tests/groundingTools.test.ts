@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { GroundingTools } from '../src/main/groundingTools'
+
+describe('GroundingTools', () => {
+  it('only exposes tools whose dependencies exist', () => {
+    const empty = new GroundingTools()
+    expect(empty.toOpenAiTools()).toEqual([])
+
+    const contactsOnly = new GroundingTools({
+      contacts: { findContacts: vi.fn() },
+    })
+    expect(contactsOnly.toOpenAiTools().map((tool) => tool.function.name)).toEqual([
+      'find_contacts',
+    ])
+    expect(contactsOnly.has('find_contacts')).toBe(true)
+    expect(contactsOnly.has('search_files')).toBe(false)
+  })
+
+  it('returns real contact candidates so the model can pick one', async () => {
+    const tools = new GroundingTools({
+      contacts: {
+        findContacts: vi.fn().mockResolvedValue({
+          candidates: [
+            { id: '1', name: 'Mi Princesa', detail: 'Telegram contact' },
+            { id: '2', name: 'Mi Princesa Work', detail: 'Telegram contact' },
+          ],
+        }),
+      },
+    })
+
+    const output = JSON.parse(await tools.run('find_contacts', { alias: 'mi princesa' }))
+    expect(output.candidates).toEqual([
+      { name: 'Mi Princesa', detail: 'Telegram contact' },
+      { name: 'Mi Princesa Work', detail: 'Telegram contact' },
+    ])
+  })
+
+  it('tells the model not to invent a contact when the search is empty', async () => {
+    const tools = new GroundingTools({
+      contacts: {
+        findContacts: vi.fn().mockResolvedValue({
+          candidates: [],
+          message: 'No Telegram contact matching "cybel" was found.',
+        }),
+      },
+    })
+
+    const output = JSON.parse(await tools.run('find_contacts', { alias: 'cybel' }))
+    expect(output.candidates).toEqual([])
+    expect(output.note).toContain('No Telegram contact matching')
+  })
+
+  it('requires a query for file search and returns validated paths', async () => {
+    const search = vi.fn().mockResolvedValue([
+      { name: 'notes.txt', path: 'C:\\Work\\notes.txt', score: 0.95 },
+    ])
+    const tools = new GroundingTools({ files: { search } })
+
+    expect(JSON.parse(await tools.run('search_files', {}))).toEqual({
+      error: 'A search query is required.',
+    })
+
+    const output = JSON.parse(await tools.run('search_files', { query: 'notes' }))
+    expect(output.files).toEqual([{ name: 'notes.txt', path: 'C:\\Work\\notes.txt', score: 0.95 }])
+    expect(search).toHaveBeenCalledWith('notes')
+  })
+
+  it('lists open windows and agent sessions', async () => {
+    const tools = new GroundingTools({
+      windows: {
+        listOpenWindows: vi.fn().mockResolvedValue([
+          { id: 'Telegram', name: 'Telegram', detail: 'Telegram (266)' },
+        ]),
+      },
+      sessions: {
+        listSessions: vi.fn().mockResolvedValue([
+          { title: 'Fire and Mana Bolt implementation progress', project: 'jarvis' },
+        ]),
+      },
+    })
+
+    expect(JSON.parse(await tools.run('list_open_windows', {}))).toEqual({
+      windows: [{ name: 'Telegram', detail: 'Telegram (266)' }],
+    })
+    expect(JSON.parse(await tools.run('list_agent_sessions', {}))).toEqual({
+      sessions: [{ title: 'Fire and Mana Bolt implementation progress', project: 'jarvis' }],
+    })
+  })
+
+  it('converts a dependency failure into a tool error instead of throwing', async () => {
+    const tools = new GroundingTools({
+      contacts: { findContacts: vi.fn().mockRejectedValue(new Error('Telegram is not running.')) },
+    })
+
+    const output = JSON.parse(await tools.run('find_contacts', { alias: 'cybel' }))
+    expect(output).toEqual({ error: 'Telegram is not running.' })
+  })
+})

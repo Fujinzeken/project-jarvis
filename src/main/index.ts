@@ -18,8 +18,7 @@ import { z } from 'zod'
 import {
   assistantActionSchema,
   type ActionExecutionResult,
-  type ActionPlan,
-  type ActionProposal,
+  type AgentTurnResult,
 } from '../shared/actions'
 import {
   apiKeySchema,
@@ -27,7 +26,6 @@ import {
   settingsPatchSchema,
   transcriptionRequestSchema,
   type ApiKeyUpdateResult,
-  type ConversationResult,
   type SpeechControlAction,
   type SpeechPlaybackResult,
   type SettingsUpdateResult,
@@ -35,14 +33,20 @@ import {
   type TranscriptionResult,
 } from '../shared/contracts'
 import { ActionService } from './actions'
+import { OpenAiAgentModel } from './agentModel'
+import { AgentRuntime } from './agentRuntime'
+import { AgentSession } from './agentSession'
+import { JsonlTrace } from './agentTrace'
 import { WindowsAppService } from './appService'
 import { ContactStore } from './contacts'
 import { ConversationService } from './conversationService'
 import { CredentialStore } from './credentials'
 import { WindowsDesktopAdapter } from './desktopAdapter'
 import { FileResolver } from './fileResolver'
+import { GroundingTools } from './groundingTools'
 import { HoldShortcutManager } from './holdShortcut'
 import { OpenCodeService } from './openCodeService'
+import { createDefaultToolRegistry } from './toolRegistry'
 import { WorkspaceProjectResolver } from './projectResolver'
 import { WebResearchService } from './researchService'
 import { SettingsStore } from './settings'
@@ -64,20 +68,12 @@ const speechControlSchema = z.object({
   requestId: z.string().uuid(),
   action: z.enum(['pause', 'resume', 'stop']),
 })
-const actionPlanSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
 const actionExecuteSchema = z.object({ action: assistantActionSchema })
-const actionStepSchema = z.object({
-  action: assistantActionSchema,
-  result: z.object({ ok: z.boolean(), message: z.string().max(10_000) }).strict(),
-})
-const actionFollowUpSchema = z.object({
-  transcript: z.string().trim().min(1).max(10_000),
-  steps: z.array(actionStepSchema).max(3),
-})
 const actionConfirmationSchema = z.object({
   confirmationId: z.string().uuid(),
 })
-const conversationSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
+const agentTurnSchema = z.object({ transcript: z.string().trim().min(1).max(10_000) })
+
 let mainWindow: BrowserWindow | null = null
 
 function transcriptionFailure(code: TranscriptionErrorCode, message: string): TranscriptionResult {
@@ -147,7 +143,7 @@ function registerIpc(
   credentials: CredentialStore,
   tts: SystemTextToSpeechManager,
   actions: ActionService,
-  conversation: ConversationService,
+  agent: AgentRuntime,
 ): void {
   let settingsQueue: Promise<void> = Promise.resolve()
 
@@ -284,29 +280,12 @@ function registerIpc(
     return tts.control(parsed.data.requestId, parsed.data.action as SpeechControlAction)
   })
 
-  ipcMain.handle(IPC.planAction, async (event, input: unknown): Promise<ActionPlan> => {
-    assertTrustedSender(event)
-    const parsed = actionPlanSchema.safeParse(input)
-    if (!parsed.success) return { kind: 'none' }
-    return actions.plan(parsed.data.transcript)
-  })
-
   ipcMain.handle(IPC.executeAction, (event, input: unknown): Promise<ActionExecutionResult> => {
     assertTrustedSender(event)
     const parsed = actionExecuteSchema.safeParse(input)
     if (!parsed.success) return Promise.resolve({ ok: false, message: 'That action is not supported.' })
     return actions.execute(parsed.data.action)
   })
-
-  ipcMain.handle(
-    IPC.followUpAction,
-    async (event, input: unknown): Promise<ActionProposal | null> => {
-      assertTrustedSender(event)
-      const parsed = actionFollowUpSchema.safeParse(input)
-      if (!parsed.success) return null
-      return actions.followUp(parsed.data.transcript, parsed.data.steps)
-    },
-  )
 
   ipcMain.handle(
     IPC.confirmAction,
@@ -327,15 +306,15 @@ function registerIpc(
     return actions.cancelConfirmation(parsed.data.confirmationId)
   })
 
-  ipcMain.handle(
-    IPC.conversationRespond,
-    async (event, input: unknown): Promise<ConversationResult> => {
-      assertTrustedSender(event)
-      const parsed = conversationSchema.safeParse(input)
-      if (!parsed.success) return { ok: false, message: 'The conversation request is invalid.' }
-      return conversation.respond(parsed.data.transcript)
-    },
-  )
+  ipcMain.handle(IPC.agentRespond, async (event, input: unknown): Promise<AgentTurnResult> => {
+    assertTrustedSender(event)
+    const parsed = agentTurnSchema.safeParse(input)
+    if (!parsed.success) {
+      const message = 'The request is invalid.'
+      return { kind: 'error', response: message, message, steps: [] }
+    }
+    return agent.respond(parsed.data.transcript)
+  })
 
   ipcMain.handle(IPC.chooseDirectory, async (event) => {
     assertTrustedSender(event)
@@ -434,6 +413,7 @@ if (app.requestSingleInstanceLock()) {
   const telegram = new TelegramMessageService()
   const researcher = new WebResearchService(() => credentials.getApiKey())
   const conversation = new ConversationService(() => credentials.getApiKey())
+  const agentSession = new AgentSession()
   const openCode = new OpenCodeService(
     () => credentials.getApiKey(),
     fetch,
@@ -461,7 +441,22 @@ if (app.requestSingleInstanceLock()) {
     fileResolver,
     undefined,
     textHandoff,
+    (action, result) => agentSession.rememberResult(action.type, result.ok, result.message),
   )
+  const agent = new AgentRuntime({
+    model: new OpenAiAgentModel(() => credentials.getApiKey(), fetch),
+    registry: createDefaultToolRegistry(),
+    grounding: new GroundingTools({
+      contacts: telegram,
+      windows: apps,
+      files: fileResolver,
+      sessions: openCode,
+    }),
+    actions,
+    session: agentSession,
+    getProjects: () => settings.get().projects,
+    trace: new JsonlTrace(join(app.getPath('userData'), 'logs', 'agent-trace.jsonl')),
+  })
   const hotkeys = new HoldShortcutManager(
     (phase) => {
       if (phase === 'start') {
@@ -482,7 +477,7 @@ if (app.requestSingleInstanceLock()) {
   ])
   sttProvider.setApiKey(credentials.getApiKey())
   sttProvider.setVocabulary(settings.get().vocabulary)
-  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, conversation)
+  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, agent)
   createWindow()
 
   app.on('activate', () => {

@@ -113,6 +113,14 @@ export class OpenCodeService {
     }
   }
 
+  async listSessions(): Promise<Array<{ title: string; project?: string }>> {
+    const sessions = await this.api.listSessions()
+    return sessions.map((session) => ({
+      title: session.title,
+      project: session.directory ? basename(session.directory) : undefined,
+    }))
+  }
+
   async openSession(session: string): Promise<CodingAgentTarget> {
     let query = session
     try {

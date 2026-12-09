@@ -7,9 +7,9 @@ import {
 } from '../src/renderer/src/assistantStore'
 import type {
   ActionService,
+  AgentService,
   AudioCaptureService,
   CaptureSession,
-  ConversationService,
   CredentialsService,
   RecordedAudio,
   SettingsService,
@@ -92,12 +92,10 @@ function harness() {
     apiKey: BOOTSTRAP.apiKey,
     provider: BOOTSTRAP.provider,
   })
-  const plan = vi.fn<ActionService['plan']>().mockResolvedValue({ kind: 'none' })
   const execute = vi.fn<ActionService['execute']>().mockResolvedValue({
     ok: true,
     message: 'Opened example.com in your browser.',
   })
-  const followUp = vi.fn<ActionService['followUp']>().mockResolvedValue(null)
   const confirm = vi.fn<ActionService['confirm']>().mockResolvedValue({
     ok: true,
     message: 'Typed the text into Notepad.',
@@ -105,9 +103,11 @@ function harness() {
   const cancelConfirmation = vi
     .fn<ActionService['cancelConfirmation']>()
     .mockResolvedValue(true)
-  const conversation = vi
-    .fn<ConversationService['respond']>()
-    .mockResolvedValue({ ok: true, text: 'A conversational answer.' })
+  const agent = vi.fn<AgentService['respond']>().mockResolvedValue({
+    kind: 'text',
+    response: 'A conversational answer.',
+    steps: [],
+  })
   const services: AssistantServices = {
     capture: { start: startCapture },
     encoder: { encode: vi.fn().mockResolvedValue(new Uint8Array(48)) },
@@ -124,8 +124,8 @@ function harness() {
       chooseDirectory: vi.fn().mockResolvedValue(null),
     },
     credentials: { setApiKey, clearApiKey },
-    actions: { plan, execute, followUp, confirm, cancelConfirmation },
-    conversation: { respond: conversation },
+    actions: { execute, confirm, cancelConfirmation },
+    agent: { respond: agent },
     createRequestId: () => REQUEST_ID,
   }
   const store = createAssistantStore(services)
@@ -144,12 +144,10 @@ function harness() {
     updateSettings,
     setApiKey,
     clearApiKey,
-    plan,
     execute,
-    followUp,
     confirm,
     cancelConfirmation,
-    conversation,
+    agent,
   }
 }
 
@@ -302,76 +300,61 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().provider?.id).toBe('windows-system')
   })
 
-  it('executes an approved URL action and speaks its result', async () => {
-    const { store, plan, execute, speak } = harness()
-    const proposal = {
-      action: { type: 'open_url' as const, url: 'https://example.com/' },
-      summary: 'Open example.com in your browser',
-    }
-    plan.mockResolvedValue({ kind: 'action', proposal })
+  it('speaks the result of a completed agent action', async () => {
+    const { store, agent, speak } = harness()
+    const action = { type: 'open_url' as const, url: 'https://example.com/' }
+    agent.mockResolvedValue({
+      kind: 'text',
+      response: 'Opened example.com in your browser.',
+      steps: [
+        {
+          action,
+          result: { ok: true, message: 'Opened example.com in your browser.' },
+        },
+      ],
+    })
 
     await store.getState().startListening()
     await store.getState().finishListening()
 
-    expect(plan).toHaveBeenCalledWith('Open VS Code')
-    expect(execute).toHaveBeenCalledWith(proposal.action)
-    expect(store.getState().lastAction).toMatchObject({ status: 'completed', summary: proposal.summary })
+    expect(agent).toHaveBeenCalledWith('Open VS Code')
+    expect(store.getState().lastAction).toMatchObject({
+      status: 'completed',
+      summary: 'Open a web page',
+    })
     expect(store.getState().response).toBe('Opened example.com in your browser.')
     expect(speak).toHaveBeenCalledWith('Opened example.com in your browser.')
   })
 
-  it('runs a bounded follow-up chain and combines its results', async () => {
-    const { store, plan, execute, followUp, transcribe, speak } = harness()
+  it('shows the latest step of a multi-step agent turn', async () => {
+    const { store, agent, transcribe, speak } = harness()
     transcribe.mockResolvedValue({
       ok: true,
       transcript: 'Open example.com and then a terminal in AudioNarrator',
     })
-    const first = {
-      action: { type: 'open_url' as const, url: 'https://example.com/' },
-      summary: 'Open example.com in your browser',
-    }
+    const first = { type: 'open_url' as const, url: 'https://example.com/' }
     const second = {
-      action: {
-        type: 'open_terminal' as const,
-        projectName: 'AudioNarrator',
-        projectId: '3ca2d6ad-8b21-4eef-a7c2-00ea3f5bb3a9',
-      },
-      summary: 'Open a terminal in AudioNarrator',
+      type: 'open_terminal' as const,
+      projectName: 'AudioNarrator',
+      projectId: '8cc8e7c0-39c7-4ff5-920e-18957d36522d',
     }
-    plan.mockResolvedValue({ kind: 'action', proposal: first })
-    followUp.mockResolvedValueOnce(second).mockResolvedValue(null)
-    execute
-      .mockResolvedValueOnce({ ok: true, message: 'Opened example.com in your browser.' })
-      .mockResolvedValueOnce({ ok: true, message: 'Opened a terminal in AudioNarrator.' })
+    agent.mockResolvedValue({
+      kind: 'text',
+      response: 'Opened example.com in your browser. Opened a terminal in AudioNarrator.',
+      steps: [
+        { action: first, result: { ok: true, message: 'Opened example.com in your browser.' } },
+        { action: second, result: { ok: true, message: 'Opened a terminal in AudioNarrator.' } },
+      ],
+    })
 
     await store.getState().startListening()
     await store.getState().finishListening()
 
-    expect(execute).toHaveBeenCalledTimes(2)
-    expect(followUp).toHaveBeenNthCalledWith(
-      1,
-      'Open example.com and then a terminal in AudioNarrator',
-      [
-        {
-          action: first.action,
-          result: { ok: true, message: 'Opened example.com in your browser.' },
-        },
-      ],
-    )
-    expect(followUp).toHaveBeenNthCalledWith(
-      2,
-      'Open example.com and then a terminal in AudioNarrator',
-      [
-        {
-          action: first.action,
-          result: { ok: true, message: 'Opened example.com in your browser.' },
-        },
-        {
-          action: second.action,
-          result: { ok: true, message: 'Opened a terminal in AudioNarrator.' },
-        },
-      ],
-    )
+    expect(agent).toHaveBeenCalledWith('Open example.com and then a terminal in AudioNarrator')
+    expect(store.getState().lastAction).toMatchObject({
+      status: 'completed',
+      summary: 'Open a terminal in AudioNarrator',
+    })
     expect(store.getState().response).toBe(
       'Opened example.com in your browser. Opened a terminal in AudioNarrator.',
     )
@@ -381,49 +364,43 @@ describe('assistant request lifecycle', () => {
   })
 
   it('holds a transcript for review and runs the corrected text', async () => {
-    const { store, plan, execute, transcribe, speak } = harness()
+    const { store, agent, transcribe, speak } = harness()
     store.setState({ settings: { ...DEFAULT_SETTINGS, reviewTranscript: true } })
     transcribe.mockResolvedValue({ ok: true, transcript: 'Open notepad' })
-    plan.mockResolvedValue({
-      kind: 'action',
-      proposal: {
-        action: { type: 'open_url', url: 'https://example.com/' },
-        summary: 'Open example.com in your browser',
-      },
+    agent.mockResolvedValue({
+      kind: 'text',
+      response: 'Opened example.com in your browser.',
+      steps: [
+        {
+          action: { type: 'open_url', url: 'https://example.com/' },
+          result: { ok: true, message: 'Opened example.com in your browser.' },
+        },
+      ],
     })
-    execute.mockResolvedValue({ ok: true, message: 'Opened example.com in your browser.' })
 
     await store.getState().startListening()
     await store.getState().finishListening()
 
     expect(store.getState().status).toBe('reviewing')
     expect(store.getState().transcript).toBe('Open notepad')
-    expect(plan).not.toHaveBeenCalled()
-    expect(execute).not.toHaveBeenCalled()
+    expect(agent).not.toHaveBeenCalled()
 
     store.getState().setTranscript('Open example dot com')
     await store.getState().runTranscript()
 
-    expect(plan).toHaveBeenCalledWith('Open example dot com')
-    expect(execute).toHaveBeenCalledWith({
-      type: 'open_url',
-      url: 'https://example.com/',
-    })
+    expect(agent).toHaveBeenCalledWith('Open example dot com')
     expect(store.getState().response).toBe('Opened example.com in your browser.')
     expect(speak).toHaveBeenCalledWith('Opened example.com in your browser.')
   })
 
   it('can reopen the transcript for editing and retry it', async () => {
-    const { store, plan, execute, transcribe, speak } = harness()
+    const { store, agent, transcribe, speak } = harness()
     transcribe.mockResolvedValue({ ok: true, transcript: 'Open notepad' })
-    plan.mockResolvedValue({
-      kind: 'action',
-      proposal: {
-        action: { type: 'open_url', url: 'https://example.com/' },
-        summary: 'Open example.com in your browser',
-      },
+    agent.mockResolvedValue({
+      kind: 'text',
+      response: 'Opened example.com in your browser.',
+      steps: [],
     })
-    execute.mockResolvedValue({ ok: true, message: 'Opened example.com in your browser.' })
 
     await store.getState().startListening()
     await store.getState().finishListening()
@@ -434,25 +411,26 @@ describe('assistant request lifecycle', () => {
     store.getState().setTranscript('Open example dot com')
     await store.getState().runTranscript()
 
-    expect(plan).toHaveBeenLastCalledWith('Open example dot com')
+    expect(agent).toHaveBeenLastCalledWith('Open example dot com')
     expect(store.getState().response).toBe('Opened example.com in your browser.')
     expect(speak).toHaveBeenLastCalledWith('Opened example.com in your browser.')
   })
 
   it('waits for confirmation before executing a text handoff', async () => {
-    const { store, plan, confirm, transcribe, execute, speak } = harness()
+    const { store, agent, confirm, transcribe, execute, speak } = harness()
     const confirmationId = '3ca2d6ad-8b21-4eef-a7c2-00ea3f5bb3a9'
     const proposal = {
       action: { type: 'type_text' as const, text: 'hello world' },
       summary: 'Type text into the active app',
     }
-    plan.mockResolvedValue({
+    agent.mockResolvedValue({
       kind: 'confirmation',
+      response: 'I’ll type “hello world” into Untitled - Notepad. Say approve or cancel.',
       confirmationId,
       proposal,
-      message: 'I’ll type “hello world” into Untitled - Notepad. Say approve or cancel.',
       expiresAt: Date.now() + 60_000,
       target: { title: 'Untitled - Notepad', processName: 'notepad' },
+      steps: [],
     })
     transcribe.mockResolvedValue({ ok: true, transcript: 'Type this: hello world' })
 
@@ -480,29 +458,28 @@ describe('assistant request lifecycle', () => {
     expect(speak).toHaveBeenLastCalledWith('Typed the text into Notepad.')
   })
 
-  it('shows a failed action without speaking a false success', async () => {
-    const { store, plan, execute, speak } = harness()
-    const proposal = {
-      action: { type: 'open_url' as const, url: 'https://example.com/' },
-      summary: 'Open example.com in your browser',
-    }
-    plan.mockResolvedValue({ kind: 'action', proposal })
-    execute.mockResolvedValue({ ok: false, message: 'That web address is invalid or unsafe.' })
+  it('shows a failed step without speaking a false success', async () => {
+    const { store, agent, speak } = harness()
+    const action = { type: 'open_url' as const, url: 'https://example.com/' }
+    agent.mockResolvedValue({
+      kind: 'text',
+      response: 'That web address is invalid or unsafe.',
+      steps: [
+        { action, result: { ok: false, message: 'That web address is invalid or unsafe.' } },
+      ],
+    })
 
     await store.getState().startListening()
     await store.getState().finishListening()
 
-    expect(store.getState().status).toBe('error')
     expect(store.getState().lastAction?.status).toBe('failed')
-    expect(store.getState().error).toBe('That web address is invalid or unsafe.')
+    expect(store.getState().response).toBe('That web address is invalid or unsafe.')
     expect(speak).not.toHaveBeenCalledWith('Opened example.com in your browser.')
-    expect(speak).toHaveBeenCalledWith(
-      "I couldn't complete that. That web address is invalid or unsafe.",
-    )
+    expect(speak).toHaveBeenCalledWith('That web address is invalid or unsafe.')
   })
 
   it('asks for clarification and executes an ordinal follow-up choice', async () => {
-    const { store, plan, execute, transcribe, speak } = harness()
+    const { store, agent, execute, transcribe, speak } = harness()
     const firstCandidate = {
       id: '3ca2d6ad-8b21-4eef-a7c2-00ea3f5bb3a9',
       name: 'text-to-audio',
@@ -513,11 +490,12 @@ describe('assistant request lifecycle', () => {
       name: 'text-to-audio-old',
       detail: 'C:\\archive\\text-to-audio-old',
     }
-    plan.mockResolvedValue({
+    agent.mockResolvedValue({
       kind: 'clarification',
-      message: 'Which folder did you mean?',
+      response: 'Which folder did you mean?',
       actionType: 'open_project',
       candidates: [firstCandidate, secondCandidate],
+      steps: [],
     })
 
     await store.getState().startListening()
@@ -532,7 +510,7 @@ describe('assistant request lifecycle', () => {
     await store.getState().startListening()
     await store.getState().finishListening()
 
-    expect(plan).toHaveBeenCalledTimes(1)
+    expect(agent).toHaveBeenCalledTimes(1)
     expect(execute).toHaveBeenCalledWith({
       type: 'open_project',
       projectName: 'text-to-audio-old',

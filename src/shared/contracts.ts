@@ -2,9 +2,7 @@ import { z } from 'zod'
 
 import type {
   ActionExecutionResult,
-  ActionPlan,
-  ActionProposal,
-  ActionStep,
+  AgentTurnResult,
   AssistantAction,
 } from './actions'
 import { projectSchema } from './projects'
@@ -116,12 +114,10 @@ export interface JarvisApi {
   clearApiKey(): Promise<ApiKeyUpdateResult>
   speakText(requestId: string, text: string): Promise<SpeechPlaybackResult>
   controlSpeech(requestId: string, action: SpeechControlAction): Promise<boolean>
-  planAction(transcript: string): Promise<ActionPlan>
   executeAction(action: AssistantAction): Promise<ActionExecutionResult>
-  followUpAction(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null>
   confirmAction(confirmationId: string): Promise<ActionExecutionResult>
   cancelConfirmation(confirmationId: string): Promise<boolean>
-  respondToConversation(transcript: string): Promise<ConversationResult>
+  respondToAgent(transcript: string): Promise<AgentTurnResult>
   chooseDirectory(): Promise<string | null>
   onGlobalHold(callback: (phase: GlobalHoldPhase) => void): () => void
   onHotkeyStatus(callback: (status: HotkeyStatus) => void): () => void

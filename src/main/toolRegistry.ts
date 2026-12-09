@@ -263,14 +263,26 @@ export class ToolRegistry {
         name: 'select_agent_option',
         description:
           'Choose an option from the latest OpenCode agent message and send it as the next prompt.',
-        parameters: objectParameters({
-          option: { type: 'string', description: 'Option number, letter or text.' },
-        }),
+        parameters: {
+          type: 'object',
+          properties: {
+            option: { type: 'string', description: 'Option number, letter or text.' },
+            clear_draft: {
+              type: 'boolean',
+              description: 'Replace an existing OpenCode draft instead of refusing.',
+            },
+          },
+          required: ['option'],
+          additionalProperties: false,
+        },
         risk: 'high',
         plannerExposed: false,
         build(input) {
           const parsed = z
-            .object({ option: z.string().trim().min(1).max(500) })
+            .object({
+              option: z.string().trim().min(1).max(500),
+              clear_draft: z.boolean().optional(),
+            })
             .strict()
             .safeParse(input)
           return parsed.success
@@ -278,6 +290,7 @@ export class ToolRegistry {
                 type: 'select_agent_option',
                 agent: 'opencode',
                 option: parsed.data.option,
+                clearDraft: parsed.data.clear_draft,
               })
             : null
         },
@@ -390,18 +403,35 @@ export class ToolRegistry {
         name: 'send_agent_prompt',
         description:
           'Send an explicitly dictated prompt to OpenCode. Not available for autonomous selection.',
-        parameters: objectParameters({
-          prompt: { type: 'string' },
-        }),
+        parameters: {
+          type: 'object',
+          properties: {
+            prompt: { type: 'string', description: 'Prompt to send verbatim.' },
+            clear_draft: {
+              type: 'boolean',
+              description: 'Replace an existing OpenCode draft instead of refusing.',
+            },
+          },
+          required: ['prompt'],
+          additionalProperties: false,
+        },
         risk: 'high',
         plannerExposed: false,
         build(input) {
           const parsed = z
-            .object({ prompt: z.string().trim().min(1).max(4_000) })
+            .object({
+              prompt: z.string().trim().min(1).max(4_000),
+              clear_draft: z.boolean().optional(),
+            })
             .strict()
             .safeParse(input)
           return parsed.success
-            ? parseAction({ type: 'send_agent_prompt', agent: 'opencode', prompt: parsed.data.prompt })
+            ? parseAction({
+                type: 'send_agent_prompt',
+                agent: 'opencode',
+                prompt: parsed.data.prompt,
+                clearDraft: parsed.data.clear_draft,
+              })
             : null
         },
         summarize() {
@@ -438,6 +468,40 @@ export class ToolRegistry {
         parameters: tool.parameters,
       },
     }))
+  }
+
+  /**
+   * The agent runtime sees every tool. Risk is enforced by the policy and
+   * confirmation layer at execution time, not by hiding capabilities from the
+   * planner, so the model can reason about what it is able to do.
+   */
+  toAgentTools(platform: NodeJS.Platform = process.platform): Array<{
+    type: 'function'
+    function: { name: string; description: string; parameters: Record<string, unknown> }
+  }> {
+    return this.list()
+      .filter((tool) => !tool.platforms || tool.platforms.includes(platform))
+      .map((tool) => ({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }))
+  }
+
+  buildAgentProposal(
+    name: string,
+    input: unknown,
+    platform: NodeJS.Platform = process.platform,
+  ): ActionProposal | null {
+    const tool = this.get(name)
+    if (!tool) return null
+    if (tool.platforms && !tool.platforms.includes(platform)) return null
+    const action = tool.build(input)
+    if (!action) return null
+    return { action, summary: tool.summarize(action) }
   }
 
   buildProposal(

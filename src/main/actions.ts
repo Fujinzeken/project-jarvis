@@ -835,40 +835,60 @@ export class ActionService {
     private readonly fileResolver?: LocalFileResolver,
     private readonly toolRegistry: ToolRegistry = createDefaultToolRegistry(),
     private readonly textHandoff?: TextHandoffService,
+    private readonly onExecuted?: (action: AssistantAction, result: ActionExecutionResult) => void,
   ) {}
 
   private async planMessageCommand(transcript: string): Promise<ActionPlan | null> {
     const parsed = parseMessageCommand(transcript)
     if (!parsed) return null
-    if (!parsed.message) {
-      return { kind: 'unsupported', message: `What should I send to ${parsed.recipient}?` }
+    return this.resolveMessageRequest({
+      recipient: parsed.recipient,
+      message: parsed.message,
+      platform: parsed.platform,
+    })
+  }
+
+  /**
+   * Turns a structured message request into an executable plan. Contact lookup is
+   * grounded in the real Telegram contact list; an ambiguous or unknown name is a
+   * clarification, never a guess.
+   */
+  async resolveMessageRequest(input: {
+    recipient: string
+    message: string | null
+    platform: 'telegram' | null
+  }): Promise<ActionPlan> {
+    const alias = input.recipient.trim()
+    if (!alias) {
+      return { kind: 'unsupported', message: 'Who should I send the message to?' }
+    }
+    if (!input.message) {
+      return { kind: 'unsupported', message: `What should I send to ${alias}?` }
     }
 
     const remembered = this.messageContext
-      ? await this.messageContext.findContact(parsed.recipient)
+      ? await this.messageContext.findContact(alias)
       : null
-    const platform = parsed.platform ?? remembered?.platform ?? null
+    const platform = input.platform ?? remembered?.platform ?? null
     if (!platform) {
       return {
         kind: 'unsupported',
-        message: `Which app should I use to message ${parsed.recipient}? Telegram is available.`,
+        message: `Which app should I use to message ${alias}? Telegram is available.`,
       }
     }
 
-    let recipient = remembered?.displayName ?? parsed.recipient
+    let recipient = remembered?.displayName ?? alias
     if (!remembered && this.messageSender?.findContacts) {
-      const search = await this.messageSender.findContacts(parsed.recipient)
+      const search = await this.messageSender.findContacts(alias)
       if (search.candidates.length === 0) {
         return {
           kind: 'unsupported',
-          message:
-            search.message ??
-            `I could not find a Telegram contact matching ${parsed.recipient}.`,
+          message: search.message ?? `I could not find a Telegram contact matching ${alias}.`,
         }
       }
 
       const exact = search.candidates.filter(
-        (candidate) => compactProjectName(candidate.name) === compactProjectName(parsed.recipient),
+        (candidate) => compactProjectName(candidate.name) === compactProjectName(alias),
       )
       if (exact.length === 1) {
         recipient = exact[0].name
@@ -878,13 +898,13 @@ export class ActionService {
           actionType: 'send_message',
           message:
             exact.length > 1
-              ? `I found multiple Telegram contacts named ${parsed.recipient}. Which one?`
+              ? `I found multiple Telegram contacts named ${alias}. Which one?`
               : `I could not find an exact Telegram contact. Which one did you mean?`,
           candidates: search.candidates,
           sendContext: {
             platform: 'telegram',
-            alias: parsed.recipient,
-            message: parsed.message,
+            alias,
+            message: input.message,
           },
         }
       }
@@ -897,8 +917,8 @@ export class ActionService {
           type: 'send_message',
           platform,
           recipient,
-          alias: parsed.recipient,
-          message: parsed.message,
+          alias,
+          message: input.message,
         },
         summary: `Send a Telegram message to ${recipient}`,
       },
@@ -940,9 +960,9 @@ export class ActionService {
     }
   }
 
-  private async validateProposal(
+  async validateProposal(
     proposal: ActionProposal,
-    projects: ProjectConfig[],
+    projects: ProjectConfig[] = this.getProjects(),
   ): Promise<ActionPlan> {
     const action = proposal.action
 
@@ -1026,6 +1046,10 @@ export class ActionService {
     return { kind: 'action', proposal }
   }
 
+  /**
+   * @deprecated Kept for the legacy planner tests. AgentRuntime owns follow-up
+   * steps now, with observed tool results rather than a text-only replay.
+   */
   async followUp(transcript: string, steps: ActionStep[]): Promise<ActionProposal | null> {
     if (
       steps.length === 0 ||
@@ -1186,8 +1210,21 @@ export class ActionService {
     return this.pendingConfirmations.delete(confirmationId)
   }
 
+  /**
+   * @deprecated Legacy deterministic planner. The app routes every request
+   * through `AgentRuntime`; this remains only for existing tests until the
+   * remaining parser coverage is ported.
+   */
   async plan(transcript: string): Promise<ActionPlan> {
     return this.finalizePlan(await this.planInternal(transcript))
+  }
+
+  /**
+   * Applies policy and confirmation requirements to an already validated
+   * proposal. Used by the agent runtime before executing a tool call.
+   */
+  async finalizeProposal(proposal: ActionProposal): Promise<ActionPlan> {
+    return this.finalizePlan({ kind: 'action', proposal })
   }
 
   private async planInternal(transcript: string): Promise<ActionPlan> {
@@ -1286,6 +1323,15 @@ export class ActionService {
   }
 
   private async executeValidated(
+    action: AssistantAction,
+    target?: TextHandoffTarget,
+  ): Promise<ActionExecutionResult> {
+    const result = await this.runValidated(action, target)
+    this.onExecuted?.(action, result)
+    return result
+  }
+
+  private async runValidated(
     action: AssistantAction,
     target?: TextHandoffTarget,
   ): Promise<ActionExecutionResult> {

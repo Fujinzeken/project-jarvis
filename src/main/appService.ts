@@ -212,6 +212,19 @@ export class WindowsAppService {
     })
   }
 
+  async listOpenWindows(): Promise<ClarificationCandidate[]> {
+    const windows = await this.listWindows()
+    const seen = new Set<string>()
+    const candidates: ClarificationCandidate[] = []
+    for (const window of windows) {
+      const key = window.processName.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      candidates.push(this.toCandidate(window))
+    }
+    return candidates
+  }
+
   private toCandidate(app: InstalledApp | RunningApp): ClarificationCandidate {
     return {
       id: app.id,

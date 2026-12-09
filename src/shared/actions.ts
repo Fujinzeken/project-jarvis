@@ -179,3 +179,38 @@ export interface ActionStep {
   action: AssistantAction
   result: ActionExecutionResult
 }
+
+/**
+ * Result of one agent turn. The runtime either answered, executed tools and
+ * answered, or produced a confirmation/clarification that the UI must show.
+ * Actions that need confirmation are never executed until the user approves.
+ */
+export type AgentTurnResult =
+  | {
+      kind: 'text'
+      response: string
+      steps: ActionStep[]
+    }
+  | {
+      kind: 'confirmation'
+      response: string
+      confirmationId: string
+      proposal: ActionProposal
+      expiresAt: number
+      target?: ConfirmationTarget
+      steps: ActionStep[]
+    }
+  | {
+      kind: 'clarification'
+      response: string
+      actionType: ClarificationActionType
+      candidates: ClarificationCandidate[]
+      sendContext?: SendMessageClarificationContext
+      steps: ActionStep[]
+    }
+  | {
+      kind: 'error'
+      response: string
+      message: string
+      steps: ActionStep[]
+    }

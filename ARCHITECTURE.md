@@ -46,13 +46,19 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 `FileResolver` indexes files/folders beneath user-approved workspace roots, skipping dependency/build folders and symlinks. Search uses compact-name and token matching, returns canonical-path candidates through the standard clarification UI, and never silently chooses between ambiguous paths. Before opening, the main process resolves real paths, verifies they remain inside approved roots, rejects executable/script extensions, and opens only regular files or directories. New installs use Electron's OS-known desktop/documents/downloads paths rather than user-specific folder names. OS-index integration is still future work.
 
-### Typed tool layer and bounded loop
+### Agent runtime and typed tools
 
-`ToolRegistry` is the single capability catalog. A tool definition carries its model-facing name/description/JSON schema, risk tier, platform list, executor proposal builder and spoken summary. `OpenAiToolPlanner` sends those definitions to `gpt-6-luna` and accepts at most one structured function call per turn. The model never receives code execution, shell access or arbitrary file APIs.
+`AgentRuntime` is the single decision loop. Every transcript goes to `gpt-6-luna` with the full tool catalog, the session summary and the recent turns. The model either answers, calls one or more typed tools, or calls `ask_user` to ask one short question and store the partial request. There is no regex gate deciding that an utterance is "just chat".
 
-Only low-risk, fully resolvable tools are exposed for autonomous selection: URL opening, project/terminal opening, app launch/focus, web research, reading the active OpenCode response and reading OpenCode status. Messaging, explicit coding-agent prompts, project/session switching and generic path opening are registered but hidden from the planner; they require a complete explicit user command or a prior validated file-search result.
+`ToolRegistry` is the capability catalog. A tool definition carries its model-facing name/description/JSON schema, risk tier, platform list, proposal builder and spoken summary. The model never receives code execution, shell access or arbitrary file APIs. All registered tools are visible to the model; risk is enforced when the proposal is executed, not by hiding the capability.
 
-After an action completes, a bounded follow-up may run when the transcript contains conjunction wording such as “and then”, “also” or “and open…”. The planner receives the original request plus synthetic assistant/tool-call messages containing each completed step and its result. The loop allows at most three steps, rejects duplicate and hidden tools, revalidates every proposal, and stops on the first failure. This is intentionally narrower than an unrestricted autonomous agent.
+`GroundingTools` provides read-only lookups the model must use before naming something: `find_contacts`, `list_open_windows`, `search_files` and `list_agent_sessions`. They return real candidates, so the model can resolve "mi princesa", "the other Chrome window" or "the Fire and Mana session" instead of inventing a name.
+
+`AgentSession` keeps a bounded in-memory turn history (16 turns, 15 minutes), the last recipient/app/project/session/file, and any pending request slots. This is what makes pronouns, "send it to her" and a follow-up like "tell her I love her" resolve to the same task.
+
+A turn allows at most four tool steps. Each result is appended to the model context, so the model can verify, retry or explain rather than claiming success blindly. Duplicate calls are detected and not re-executed. `type_text` and other medium/high-risk tools still go through policy and confirmation.
+
+`JsonlTrace` writes one line per turn to `userData/logs/agent-trace.jsonl`: transcript, model decision, tool name/arguments, result and duration. It is local, capped and rotated, and contains no audio.
 
 ### First-run onboarding
 
@@ -68,7 +74,7 @@ Failures are announced through the same system TTS path when spoken responses ar
 
 ### Confirmation state machine and text handoff
 
-Medium-risk actions are not executed directly. `ActionService.plan` wraps a proposed action in a pending confirmation when the policy says it requires approval. The pending action is held in main-process memory with a random ID, the exact action, and a 60-second expiry. The renderer receives only a confirmation ID, a display proposal, the captured target and the message. Direct `executeAction` calls for these actions are still blocked by policy; only `confirmAction(confirmationId)` can execute the stored action. `cancelConfirmation` or expiry removes it.
+Medium-risk actions are not executed directly. `ActionService.finalizeProposal` wraps a proposed action in a pending confirmation when the policy says it requires approval. The pending action is held in main-process memory with a random ID, the exact action, and a 60-second expiry. The renderer receives only a confirmation ID, a display proposal, the captured target and the message. Direct `executeAction` calls for these actions are still blocked by policy; only `confirmAction(confirmationId)` can execute the stored action. `cancelConfirmation` or expiry removes it.
 
 Generic text handoff is the first confirmed action:
 
@@ -105,7 +111,7 @@ Reading also asks `gpt-6-luna` to summarize the latest assistant messages; that 
 
 ### Conversational tutor
 
-When action planning returns no action, the transcript goes to a main-process `ConversationService` instead of a fixed echo. It calls `gpt-6-luna` with a voice-oriented tutoring prompt and an in-memory rolling history capped at 12 turns and 15 minutes. No conversation text is written to disk or logs. The response is displayed and sent through the existing TTS path; it cannot create or authorize a desktop action.
+Conversation is now an explicit model decision inside the same agent loop, not a separate fallback service. When no tool is needed, the model answers with a voice-oriented tutoring prompt using the shared session history (16 turns, 15 minutes) and the recent entity memory. Text answers are displayed and sent through the existing TTS path. Talk alone cannot create or authorize a desktop action; only a typed tool call can, and that still passes validation, policy and confirmation.
 
 ### Text-to-speech
 
@@ -115,25 +121,22 @@ The app does not force a remote voice or call a TTS API. No TTS credential or us
 
 ### Desktop actions
 
-Milestone 2 now supports `open_url`, `open_project`, `open_terminal`, `open_app`, `focus_app`, a narrowly scoped Telegram `send_message`, and low-risk `research_web`. The flow remains defense-in-depth:
+Actions are proposed by the model and executed through the same defense-in-depth path:
 
-1. A local rule-based planner recognizes explicit open/visit/go-to commands, spoken URL punctuation (`dot`, `slash`, `colon`, ports), URL-shaped targets, pinned project aliases, and folders discovered under workspace roots.
-2. A filesystem resolver indexes direct project folders inside each approved workspace root (adding a nested parent as a root covers deeper layouts), skips dependency/build folders, and matches exact compact folder names. Duplicate names produce a clarification list rather than a guess. If no exact match exists, up to four similar folder names are offered. Candidates carry stable path-derived UUIDs; the follow-up selection resolves that ID against the current indexed roots.
-3. If the local parser cannot resolve an action-like request and an API key exists, `gpt-6-luna` chooses one structured tool call from `ToolRegistry`. The model cannot execute anything and receives only the exposed tool definitions plus relevant project names. Hidden tools are rejected even if the model names them.
-4. URL targets are normalized to HTTP(S); local hostnames default to HTTP, public domains to HTTPS.
-5. The renderer sends a typed action proposal to the main process. Clarifications remain renderer state and become an action only after an explicit candidate choice.
-6. The main process reparses it with a strict discriminated-union schema.
-7. The action registry validates it again. Project actions carry only a name, never a path or command.
-8. The main process resolves that name against pinned projects and indexed workspace roots, rechecks that the folder exists, and uses canonical data.
-9. Installed apps are indexed from user/system Start Menu `.lnk` files. Launching resolves an indexed shortcut, requires an `.exe` target, and can follow an auto-updater's versioned install family when the shortcut target is stale.
-10. Focus targets come from currently visible, titled Windows processes. The app uses `WScript.Shell.AppActivate` on the resolved process ID; no keystrokes are injected.
-11. Telegram messages use Windows UI Automation against the already-authenticated desktop app. When no learned alias exists, a contact-search worker returns matching person names only (channels/groups and message previews are filtered). Multiple or fuzzy matches enter the generic clarification UI with the original message body preserved. The sender then verifies the active chat title, refuses to overwrite an existing draft, inserts the exact message via the composer value pattern, and verifies the composer cleared after Enter. Any failed verification aborts without claiming success. Fully specified message commands are treated as authorization; missing fields ask for clarification. No Telegram credentials are stored. Successful sends update a local alias→platform→display-name contact memory stored outside the repository.
-12. Web research opens the requested Google query visibly, then uses Playwright with the installed Chrome/Edge through a swappable `SearchProvider` interface. No Playwright browser download is required. Extracted titles/snippets/page text are capped and treated as untrusted data. `gpt-6-luna` produces only a spoken summary; page content cannot authorize an action. A failure returns an explicit unavailable/read-limitation response rather than a fabricated answer. The default extraction provider uses Bing because DuckDuckGo's HTML endpoint challenges automated sessions.
-13. The policy engine allows registered low-risk actions and explicitly authorized Telegram sends; other high-risk actions are denied until confirmation exists.
-14. The desktop adapter calls `shell.openExternal` for URLs, a known installed editor executable for projects, Windows Terminal (or PowerShell) with a working directory for terminals, and the indexed app/window helpers for apps. No shell command execution occurs.
-15. The UI displays the action and reports failure without a success claim.
+1. The transcript enters `AgentRuntime` with the full tool catalog, session summary and recent turns.
+2. The model either answers, calls a grounding tool, calls an action tool, or asks one clarifying question.
+3. Grounding tools resolve real contacts, windows, files and OpenCode sessions before a name is used.
+4. `ToolRegistry.buildAgentProposal` validates the arguments into a typed `AssistantAction`.
+5. `ActionService.resolveMessageRequest` resolves Telegram contacts exactly. Zero matches returns "contact not found"; multiple or fuzzy matches become a clarification with the message body preserved.
+6. `ActionService.validateProposal` resolves projects, apps, sessions and file paths against configured and indexed data.
+7. `ActionService.finalizeProposal` applies policy. Low-risk tools execute; medium-risk tools create an expiring confirmation and do not execute until approved.
+8. The executor calls the desktop adapter, Telegram UI Automation, the OpenCode bridge or the researcher. No shell command execution exists.
+9. The result is returned to the model, which can verify, retry or explain. A turn is capped at four steps and duplicate actions are not re-executed.
+10. `JsonlTrace` records the turn, decision, tool call and result locally for debugging.
 
-Credentials in URLs, whitespace, non-HTTP schemes, `file:`, `javascript:`, `data:`, ambiguous targets, malformed model output, unknown projects, missing folders, ambiguous folder names, unknown apps, and missing windows are rejected before the desktop adapter. LLM failure falls back to the local planner. Typing, message sending, arbitrary path opening outside approved roots, terminal commands, and shell commands remain future work behind stronger confirmation boundaries.
+URL targets are normalized to HTTP(S); local hostnames default to HTTP, public domains to HTTPS. Project actions carry only a name, never a path or command. Installed apps are indexed from Start Menu shortcuts; focus targets come from visible titled windows. Telegram uses Windows UI Automation against the already-authenticated desktop app, verifies the active chat title, refuses to overwrite a draft, and aborts without claiming success if verification fails. Web research opens Google visibly and uses Playwright with the installed browser; page content is untrusted data and cannot authorize an action.
+
+Credentials in URLs, whitespace, non-HTTP schemes, `file:`, `javascript:`, `data:`, ambiguous targets, malformed model output, unknown projects, missing folders, ambiguous folder names, unknown apps and missing windows are rejected before the adapter. If the model is unavailable, Jarvis reports the failure instead of falling back to a phrase matcher.
 
 ## Current flow
 
@@ -146,12 +149,17 @@ Hold Ctrl / visible button
   -> validated + sender-authorized main-process request
   -> configured provider: OpenAI gpt-transcribe, or Windows MemoryStream recognition
   -> transcript in UI
-  -> local typed action planner
-  -> optional structured tool call from the registered schema
-  -> main-process schema + registry + policy
-  -> validated low-risk executor or unsupported response
-  -> optional bounded follow-up using prior step results
+  -> agent:respond (one turn)
+  -> AgentRuntime: system prompt + session memory + full tool catalog
+  -> gpt-6-luna decides: answer, ask_user, or tool call(s)
+  -> grounding tool result (contacts / windows / files / sessions)
+  -> ToolRegistry schema + ActionService resolution
+  -> policy: execute, confirmation, or explicit refusal
+  -> adapter: desktop / Telegram UIA / OpenCode / researcher
+  -> result fed back; repeat up to 4 steps
+  -> final spoken response or confirmation/clarification card
   -> optional Windows SAPI speech helper
+  -> local JSONL turn trace
 ```
 
 ## Process and security boundaries

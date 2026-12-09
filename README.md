@@ -1,10 +1,10 @@
-# Project Jarvis — Milestone 1
+# Project Jarvis
 
-A Windows-first desktop voice loop built with Electron, React, and TypeScript. It uses the **installed Windows speech recognizer and system voices by default**. You can optionally add an OpenAI key in Settings for higher-accuracy cloud transcription; with no saved key, Jarvis automatically falls back to Windows speech.
+A Windows-first desktop voice agent built with Electron, React, and TypeScript. It uses the **installed Windows speech recognizer and system voices by default**. You can optionally add an OpenAI key in Settings for higher-accuracy cloud transcription and model-driven tool planning; without a key, Jarvis can still transcribe and speak, but it cannot plan desktop actions.
 
-**Safe actions:** voice commands can open validated `http`/`https` URLs, launch installed apps, focus running windows, open project folders in VS Code/Cursor/Windsurf, open a terminal at a project, send fully specified Telegram DMs, and research a query in Google and speak a summary. Folders are discovered by name under approved workspace roots, so you do not need to pin every project. Everything passes a typed action registry and policy engine. Direct URL/app phrasing is handled locally; an optional OpenAI intent planner handles more natural phrasing.
+**Safe actions:** every turn goes to a tool-using agent that can answer, ask one clarifying question, or call a typed tool. Tools open validated `http`/`https` URLs, launch installed apps, focus running windows, open project folders in VS Code/Cursor/Windsurf, open a terminal at a project, send Telegram DMs, drive OpenCode, type into a confirmed target app, and research a query in Google and speak a summary. Folders are discovered by name under approved workspace roots, so you do not need to pin every project. Everything passes a typed action registry and policy engine, and the agent sees read-only grounding tools so it resolves real contacts, windows, sessions and paths instead of guessing.
 
-**Not included:** general typing into applications, Slack/email messaging, automatic import of messaging histories, running terminal commands, always-on listening, wake words, shell execution, chat history, or third-party account integrations.
+**Not included:** Slack/email messaging, automatic import of messaging histories, running terminal commands, always-on listening, wake words, shell execution, chat history, or third-party account integrations.
 
 ## Run
 
@@ -143,16 +143,18 @@ Jarvis remembers the app that was foreground when you started holding Ctrl. That
 
 This is a medium-risk action and is not available for autonomous model selection. If there is no remembered target and no named target app—for example, if the request was started from Jarvis itself—Jarvis fails closed and asks you to try again from the target app.
 
-### Structured tool layer
+### Agent runtime
 
-Jarvis now exposes typed tools to the model instead of asking it to emit a bespoke JSON plan:
+Jarvis is a single tool-using agent, not a phrase matcher in front of a chat model:
 
-- Each tool has a name, description, argument schema, risk level, platform list, executor and summary.
-- The model returns structured function calls, never code or shell commands.
-- The main process validates the proposed call, resolves names to real projects/apps, rechecks URLs and paths, and applies policy before execution.
-- Messaging, explicit coding-agent prompts and arbitrary path opening are intentionally **not** available for autonomous model selection. They require a complete explicit command or a prior validated file search.
-
-A bounded follow-up loop can continue a request that contains conjunctions such as “and then”, “also” or “and open…”. It feeds each completed step and its result back to the planner, allows at most three steps, rejects duplicate or hidden tools, and stops on the first failure. Each step still passes through the same validation and policy boundary.
+- Every turn goes to the model with the full tool list, session memory and read-only grounding tools.
+- The model decides whether to answer, call a tool, or ask one short clarifying question (`ask_user`).
+- Typed tools are validated in the main process. Risk is enforced by policy and confirmation, not by hiding capabilities from the model.
+- One turn can run up to four tool steps. Every result is fed back so the model can verify, retry or explain what happened.
+- `find_contacts`, `list_open_windows`, `search_files` and `list_agent_sessions` resolve real names before an action is proposed, so the model never invents a contact, app, session or path.
+- The session remembers the last recipient, app, project, session, file and pending request for 15 minutes. That is what makes “her”, “it”, and a follow-up like “tell her I love her” work.
+- If a request is missing a detail, the model asks and the partial request is stored. The next answer completes it instead of starting a new conversation.
+- A side-effecting action still passes through the same typed validator, policy engine and confirmation state machine as before; the model never receives raw shell access.
 
 ### OpenCode coding-agent bridge
 
@@ -179,14 +181,14 @@ Session search uses the API’s full session list, so it is not limited to the r
 
 ### Conversation and tutoring
 
-Speech that is not a desktop command becomes a conversational answer instead of a canned “I heard” response:
+Conversation is the model’s explicit choice, not the fallback for text that failed to match a pattern. When no tool is needed, Jarvis answers directly:
 
 - “Teach me a bit about linked lists.”
 - “Give me one concrete example.”
 - “Go deeper.”
 - “Quiz me.”
 
-The tutor keeps a short-lived, in-memory conversation context: at most 12 turns, expiring after 15 minutes or when Jarvis restarts. It does not persist conversation text or audio. Answers are displayed and spoken through the system voice, with the existing stop/replay controls. Conversational output cannot authorize desktop actions.
+The agent keeps short-lived, in-memory context: at most 16 turns, expiring after 15 minutes or when Jarvis restarts, plus the last referenced recipient, app, project, session and file. It does not persist conversation text or audio. Answers are displayed and spoken through the system voice, with the existing stop/replay controls. Talk alone cannot authorize a desktop action; only a typed tool call can, and that still passes validation, policy and confirmation.
 
 ### Research on the web
 
@@ -227,11 +229,11 @@ Electron's normal `globalShortcut` API cannot detect modifier-only key releases.
 
 - **Default speech-to-text:** `System.Speech.Recognition.SpeechRecognitionEngine` with its installed desktop recognizer and a dictation grammar. No network request is made in this mode.
 - **Optional cloud speech-to-text:** OpenAI `gpt-transcribe` through the audio transcriptions API. A saved, authenticated key selects this provider automatically. Audio is sent only after the user releases Ctrl.
-- **Optional cloud intent planning:** OpenAI `gpt-6-luna` with strict JSON-schema output, called only for action-like phrasing the local parser cannot resolve. At current list pricing this is a fraction of a cent per command; no call is made for direct URL commands.
+- **Optional cloud intent planning:** OpenAI `gpt-6-luna` decides each turn whether to answer, call a typed tool or ask one clarifying question. Desktop actions require a configured key; transcription and speech still work without one. At current list pricing this is a fraction of a cent per turn.
 - Chromium records the microphone. The renderer decodes and resamples the result to mono 16 kHz PCM WAV in memory.
 - In local mode, WAV bytes go through stdin to a short-lived PowerShell process using a memory stream. **No audio file is created.**
 - **Text-to-speech:** Windows `System.Speech.Synthesis.SpeechSynthesizer` plays through the default audio device using the installed system voice. The app does not use a browser speech engine, remote voice, or TTS credential. Use **Settings → Test system voice** to verify output.
-- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and transcripts are not logged or persisted by the app.
+- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it.
 
 Windows recognition quality depends on the microphone, language pack, voice, and technical vocabulary. OpenAI is available because the default system engine can be materially less accurate, especially for names and code terms.
 
@@ -258,8 +260,10 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and securit
 - Recognition quality and audible speaker quality still need a human daily-use test.
 - No production installer/auto-updater is configured. Packaging must include both files under `resources/windows/`.
 - macOS hold-Command support would need a separate native adapter.
-- The tool loop is deliberately limited to three low-risk steps and only continues on explicit conjunction wording. High-risk messaging and coding-agent sends remain outside autonomous selection.
-- General file opening by model-selected path is refused; paths must come from the deterministic file search or an explicit user command.
+- The tool loop is deliberately capped at four steps per turn. Every step still passes through typed validation and policy; medium/high-risk steps can require confirmation.
+- Desktop actions require an OpenAI API key because the model now chooses the tools. Without a key, transcription and speech still work, but Jarvis cannot plan an action.
+- General file opening by model-selected path is refused unless the path came from `search_files` or an explicit user command.
+- The legacy regex planner is still present in `actions.ts` as internal, test-covered code but is no longer reachable from the app; removing it is the next cleanup step.
 
 ## Next smallest step
 

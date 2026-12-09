@@ -3,7 +3,6 @@ import { createStore } from 'zustand/vanilla'
 import type {
   ActionExecutionResult,
   ActionProposal,
-  ActionStep,
   AssistantAction,
   ClarificationActionType,
   ClarificationCandidate,
@@ -22,10 +21,10 @@ import {
 } from '../../shared/contracts'
 import type {
   ActionService,
+  AgentService,
   AudioCaptureService,
   AudioEncoderService,
   CaptureSession,
-  ConversationService,
   CredentialsService,
   SettingsService,
   SpeechToTextService,
@@ -136,6 +135,43 @@ function clarificationSummary(
   return `Open ${candidate.name}`
 }
 
+function summarizeAction(action: AssistantAction): string {
+  switch (action.type) {
+    case 'send_message':
+      return `Send a Telegram message to ${action.recipient}`
+    case 'type_text':
+      return action.targetApp ? `Type text into ${action.targetApp}` : 'Type text into the active app'
+    case 'open_url':
+      return 'Open a web page'
+    case 'open_project':
+      return `Open ${action.projectName}`
+    case 'open_terminal':
+      return `Open a terminal in ${action.projectName}`
+    case 'open_app':
+      return `Open ${action.appName}`
+    case 'focus_app':
+      return `Focus ${action.appName}`
+    case 'open_path':
+      return 'Open a file or folder'
+    case 'research_web':
+      return `Search for "${action.query}"`
+    case 'send_agent_prompt':
+      return 'Send a prompt to OpenCode'
+    case 'read_agent_response':
+      return 'Read the latest OpenCode response'
+    case 'read_agent_status':
+      return 'Read the OpenCode status'
+    case 'open_agent_session':
+      return `Open the OpenCode session "${action.session}"`
+    case 'open_agent_project':
+      return `Select the OpenCode project "${action.project}"`
+    case 'select_agent_option':
+      return `Choose the OpenCode option "${action.option}"`
+    default:
+      return 'Completed an action'
+  }
+}
+
 export interface AssistantServices {
   capture: AudioCaptureService
   encoder: AudioEncoderService
@@ -144,7 +180,7 @@ export interface AssistantServices {
   settings: SettingsService
   credentials: CredentialsService
   actions: ActionService
-  conversation: ConversationService
+  agent: AgentService
   createRequestId?: () => string
 }
 
@@ -268,34 +304,6 @@ export function createAssistantStore(services: AssistantServices) {
       return execution
     }
 
-    const runActionChain = async (
-      firstProposal: ActionProposal,
-      transcript: string,
-      activeOperation: number,
-    ): Promise<string | null> => {
-      const steps: ActionStep[] = []
-      let proposal = firstProposal
-
-      for (let index = 0; index < 3; index += 1) {
-        const execution = await runProposal(proposal, activeOperation)
-        if (!execution) return null
-        steps.push({ action: proposal.action, result: execution })
-        if (index === 2) break
-
-        let next: ActionProposal | null = null
-        try {
-          next = await services.actions.followUp(transcript, [...steps])
-        } catch {
-          next = null
-        }
-        if (operation !== activeOperation) return null
-        if (!next) break
-        proposal = next
-      }
-
-      return steps.map((step) => step.result.message).join(' ')
-    }
-
     const processTranscript = async (
       transcript: string,
       activeOperation: number,
@@ -358,35 +366,48 @@ export function createAssistantStore(services: AssistantServices) {
         set({ pendingClarification: null })
       }
 
-      const plan = await services.actions.plan(transcript)
+      const turn = await services.agent.respond(transcript)
       if (operation !== activeOperation) return
 
-      let response: string
-      if (plan.kind === 'action') {
-        const result = await runActionChain(plan.proposal, transcript, activeOperation)
-        if (!result) return
-        response = result
-      } else if (plan.kind === 'confirmation') {
-        response = plan.message
+      if (turn.steps.length > 0) {
+        const last = turn.steps[turn.steps.length - 1]
+        set({
+          lastAction: {
+            action: last.action,
+            summary: summarizeAction(last.action),
+            status: last.result.ok ? 'completed' : 'failed',
+            message: last.result.message,
+          },
+        })
+      }
+
+      if (turn.kind === 'error') {
+        fail(turn.message)
+        return
+      }
+
+      const response = turn.response
+      if (turn.kind === 'confirmation') {
         setPendingConfirmation({
-          confirmationId: plan.confirmationId,
-          proposal: plan.proposal,
-          message: plan.message,
-          expiresAt: plan.expiresAt,
-          target: plan.target,
+          confirmationId: turn.confirmationId,
+          proposal: turn.proposal,
+          message: turn.response,
+          expiresAt: turn.expiresAt,
+          target: turn.target,
         })
         set({ response, error: null, notice: null })
         if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
         else set({ status: 'idle' })
         return
-      } else if (plan.kind === 'clarification') {
-        response = plan.message
+      }
+
+      if (turn.kind === 'clarification') {
         set({
           pendingClarification: {
-            message: plan.message,
-            actionType: plan.actionType,
-            candidates: plan.candidates,
-            sendContext: plan.sendContext,
+            message: turn.response,
+            actionType: turn.actionType,
+            candidates: turn.candidates,
+            sendContext: turn.sendContext,
           },
           response,
           error: null,
@@ -395,16 +416,6 @@ export function createAssistantStore(services: AssistantServices) {
         if (get().settings.speechEnabled) await speakResponse(response, activeOperation)
         else set({ status: 'idle' })
         return
-      } else if (plan.kind === 'unsupported') {
-        response = plan.message
-      } else {
-        const conversation = await services.conversation.respond(transcript)
-        if (operation !== activeOperation) return
-        if (!conversation.ok) {
-          fail(conversation.message)
-          return
-        }
-        response = conversation.text
       }
 
       set({ response, error: null, notice: null })
