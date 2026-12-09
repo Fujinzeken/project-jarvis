@@ -37,18 +37,23 @@ function Get-TelegramWindow {
     if ($null -ne $telegram) { return $telegram }
 
     $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Telegram Desktop\Telegram.lnk'
-    if (-not (Test-Path -LiteralPath $shortcutPath)) { throw 'Telegram shortcut not found.' }
+    if (-not (Test-Path -LiteralPath $shortcutPath)) { throw 'Telegram is not installed; the Telegram shortcut was not found.' }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
-    if (-not (Test-Path -LiteralPath $shortcut.TargetPath)) { throw 'Telegram executable not found.' }
+    if (-not (Test-Path -LiteralPath $shortcut.TargetPath)) { throw 'Telegram is not installed; the Telegram executable was not found.' }
     Start-Process -FilePath $shortcut.TargetPath -WorkingDirectory $shortcut.WorkingDirectory
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
         Start-Sleep -Milliseconds 300
         $telegram = Get-Process Telegram -ErrorAction SilentlyContinue |
             Where-Object { $_.MainWindowHandle -ne 0 } |
             Select-Object -First 1
         if ($null -ne $telegram) { return $telegram }
     }
-    throw 'Telegram did not open in time.'
+
+    $running = Get-Process Telegram -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $running) {
+        throw 'Telegram is running but its window is not available. Open Telegram once from the tray, then try again.'
+    }
+    throw 'Telegram is installed but did not open. Try opening it once, then try again.'
 }
 
 function Get-ChatResult {
@@ -91,21 +96,42 @@ public static class JarvisTelegramWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, UIntPtr extraInfo);
+    [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool altTab);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 '@
 
+    function Focus-TelegramWindow {
+        param([IntPtr]$Handle)
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            [void][JarvisTelegramWindow]::ShowWindowAsync($Handle, 9)
+            Start-Sleep -Milliseconds 250
+            [void][JarvisTelegramWindow]::SetForegroundWindow($Handle)
+            [void][JarvisTelegramWindow]::BringWindowToTop($Handle)
+            Start-Sleep -Milliseconds 300
+            if ([JarvisTelegramWindow]::GetForegroundWindow() -eq $Handle) { return }
+
+            [void][JarvisTelegramWindow]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 60
+            [void][JarvisTelegramWindow]::ShowWindowAsync($Handle, 9)
+            [void][JarvisTelegramWindow]::SetForegroundWindow($Handle)
+            [void][JarvisTelegramWindow]::BringWindowToTop($Handle)
+            [void][JarvisTelegramWindow]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 400
+            if ([JarvisTelegramWindow]::GetForegroundWindow() -eq $Handle) { return }
+
+            [void][JarvisTelegramWindow]::SwitchToThisWindow($Handle, $true)
+            Start-Sleep -Milliseconds 400
+            if ([JarvisTelegramWindow]::GetForegroundWindow() -eq $Handle) { return }
+        }
+        throw 'Could not bring Telegram to the foreground. Open Telegram and try again.'
+    }
+
     $matchedLabel = $recipient
     $telegram = Get-TelegramWindow
     $handle = $telegram.MainWindowHandle
-    [void][JarvisTelegramWindow]::ShowWindowAsync($handle, 9)
-    Start-Sleep -Milliseconds 250
-    [void][JarvisTelegramWindow]::SetForegroundWindow($handle)
-    [void][JarvisTelegramWindow]::BringWindowToTop($handle)
-    Start-Sleep -Milliseconds 300
-    if ([JarvisTelegramWindow]::GetForegroundWindow() -ne $handle) {
-        throw 'Could not bring Telegram to the foreground.'
-    }
+    Focus-TelegramWindow -Handle $handle
 
     if (-not (Test-CurrentChat -WindowTitle $telegram.MainWindowTitle -Recipient $recipient)) {
         [System.Windows.Forms.SendKeys]::SendWait('^j')
