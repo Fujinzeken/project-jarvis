@@ -18,11 +18,27 @@ export interface GroundingSessionLister {
   listSessions(): Promise<Array<{ title: string; project?: string }>>
 }
 
+export interface GroundingChatHistory {
+  readRecentMessages(
+    recipient: string,
+    count?: number,
+  ): Promise<{
+    contact: string
+    messages: Array<{
+      direction: 'me' | 'them'
+      sender: string
+      text: string
+      when?: string
+    }>
+  }>
+}
+
 export interface GroundingDeps {
   contacts?: GroundingContactFinder
   windows?: GroundingWindowLister
   files?: GroundingFileSearcher
   sessions?: GroundingSessionLister
+  history?: GroundingChatHistory
 }
 
 export interface GroundingToolSchema {
@@ -100,6 +116,31 @@ export class GroundingTools {
         parameters: objectParameters({}),
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'read_last_messages',
+        description:
+          'Read the most recent messages in a Telegram chat (default 3, max 5). Use this before composing a reply or resolving a pronoun when the user is responding to something the contact said. Read-only: it never sends a message.',
+        parameters: {
+          type: 'object',
+          properties: {
+            recipient: {
+              type: 'string',
+              description: 'Exact Telegram contact name whose chat should be read.',
+            },
+            count: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 5,
+              description: 'How many recent messages to read. Default 3.',
+            },
+          },
+          required: ['recipient'],
+          additionalProperties: false,
+        },
+      },
+    },
   ]
 
   constructor(private readonly deps: GroundingDeps = {}) {}
@@ -119,6 +160,8 @@ export class GroundingTools {
           return Boolean(this.deps.files)
         case 'list_agent_sessions':
           return Boolean(this.deps.sessions)
+        case 'read_last_messages':
+          return Boolean(this.deps.history)
         default:
           return false
       }
@@ -140,6 +183,8 @@ export class GroundingTools {
           return await this.searchFiles(input)
         case 'list_agent_sessions':
           return await this.listAgentSessions()
+        case 'read_last_messages':
+          return await this.readLastMessages(input)
         default:
           return result({ error: `Unknown tool: ${name}` })
       }
@@ -201,6 +246,37 @@ export class GroundingTools {
       sessions: sessions.slice(0, 25).map((session) => ({
         title: session.title,
         project: session.project,
+      })),
+    })
+  }
+
+  private async readLastMessages(input: unknown): Promise<string> {
+    if (!this.deps.history) return result({ error: 'Chat history reading is unavailable.' })
+    const recipient = parseText(input, 'recipient')
+    if (!recipient) return result({ error: 'A contact name is required.' })
+    const rawCount =
+      typeof input === 'object' && input !== null
+        ? (input as Record<string, unknown>).count
+        : undefined
+    const count =
+      typeof rawCount === 'number' && Number.isFinite(rawCount)
+        ? Math.min(5, Math.max(1, Math.round(rawCount)))
+        : 3
+    const history = await this.deps.history.readRecentMessages(recipient, count)
+    if (history.messages.length === 0) {
+      return result({
+        contact: history.contact,
+        messages: [],
+        note: 'No messages were readable in that chat. Ask the user instead of assuming context.',
+      })
+    }
+    return result({
+      contact: history.contact,
+      messages: history.messages.map((message) => ({
+        from: message.direction === 'me' ? 'user' : 'contact',
+        sender: message.sender,
+        text: message.text,
+        when: message.when,
       })),
     })
   }

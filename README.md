@@ -151,7 +151,8 @@ Jarvis is a single tool-using agent, not a phrase matcher in front of a chat mod
 - The model decides whether to answer, call a tool, or ask one short clarifying question (`ask_user`).
 - Typed tools are validated in the main process. Risk is enforced by policy and confirmation, not by hiding capabilities from the model.
 - One turn can run up to four tool steps. Every result is fed back so the model can verify, retry or explain what happened.
-- `find_contacts`, `list_open_windows`, `search_files` and `list_agent_sessions` resolve real names before an action is proposed, so the model never invents a contact, app, session or path.
+- `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions` and `read_last_messages` resolve real names and recent chat context before an action is proposed, so the model never invents a contact, app, session or path.
+- Message text is composed in the recipient's perspective: “tell her I love her very much” sends “I love you very much”. When a reply references a previous exchange or an ambiguous pronoun, the agent reads the last three Telegram messages first (read-only, never sends).
 - The session remembers the last recipient, app, project, session, file and pending request for 15 minutes. That is what makes “her”, “it”, and a follow-up like “tell her I love her” work.
 - If a request is missing a detail, the model asks and the partial request is stored. The next answer completes it instead of starting a new conversation.
 - A side-effecting action still passes through the same typed validator, policy engine and confirmation state machine as before; the model never receives raw shell access.

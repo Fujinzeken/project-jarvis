@@ -85,7 +85,8 @@ Legend:
 
 - [x] Unified agent runtime: one model loop over typed tools, session state and grounding tools
 - [x] Session memory: pending request slots, pronoun resolution, last recipient/app/project/session/file
-- [x] Read-only grounding tools: `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions`
+- [x] Read-only grounding tools: `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions`, `read_last_messages`
+- [x] Recipient-perspective message composition and last-3-message Telegram context for reply/pronoun resolution
 - [x] Local JSONL turn trace at `userData/logs/agent-trace.jsonl` for debugging model/tool decisions
 - [x] Removed the plan/conversation fork from the app IPC surface; every request uses the agent runtime
 - [ ] Delete the legacy regex planner internals in `actions.ts` and port their remaining tests to the agent surface

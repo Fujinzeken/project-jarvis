@@ -236,7 +236,8 @@ export class AgentSession {
       const missing = this.pending.missing.join(', ')
       lines.push(
         `Pending request: ${this.pending.intent} with ${JSON.stringify(this.pending.slots)}. ` +
-          `Still missing: ${missing}. If the user supplies only the missing detail, complete this request.`,
+          `Still missing: ${missing}. If the user supplies only the missing detail, complete this request. ` +
+          'If slots.message is present it is the user\'s raw wording, not recipient-facing text; compose it for the recipient.',
       )
     }
 

@@ -451,6 +451,7 @@ if (app.requestSingleInstanceLock()) {
       windows: apps,
       files: fileResolver,
       sessions: openCode,
+      history: telegram,
     }),
     actions,
     session: agentSession,

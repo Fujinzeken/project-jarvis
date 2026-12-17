@@ -52,7 +52,7 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 `ToolRegistry` is the capability catalog. A tool definition carries its model-facing name/description/JSON schema, risk tier, platform list, proposal builder and spoken summary. The model never receives code execution, shell access or arbitrary file APIs. All registered tools are visible to the model; risk is enforced when the proposal is executed, not by hiding the capability.
 
-`GroundingTools` provides read-only lookups the model must use before naming something: `find_contacts`, `list_open_windows`, `search_files` and `list_agent_sessions`. They return real candidates, so the model can resolve "mi princesa", "the other Chrome window" or "the Fire and Mana session" instead of inventing a name.
+`GroundingTools` provides read-only lookups the model must use before naming something: `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions` and `read_last_messages`. They return real candidates or recent chat context, so the model can resolve "mi princesa", "the other Chrome window", "the Fire and Mana session", or whether a pronoun refers to the recipient or a third party. `read_last_messages` opens the verified Telegram chat and reads the last three (max five) messages through UI Automation; it never touches the composer and never sends.
 
 `AgentSession` keeps a bounded in-memory turn history (16 turns, 15 minutes), the last recipient/app/project/session/file, and any pending request slots. This is what makes pronouns, "send it to her" and a follow-up like "tell her I love her" resolve to the same task.
 

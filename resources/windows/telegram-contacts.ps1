@@ -103,7 +103,7 @@ public static class JarvisTelegramContactsWindow {
     Focus-TelegramWindow -Handle $handle
 
     $title = $telegram.MainWindowTitle
-    $titleContact = ($title -replace '^\?', '' -replace '\s+-\s+\(\d+\)\s*$', '').Trim()
+    $titleContact = ($title -replace '^[\u200E\u200F\u202A-\u202E\uFEFF\?]+', '' -replace '\s+[-\u2013\u2014]\s+\(\d+\)\s*$', '').Trim()
     if ((ConvertTo-Compact $titleContact).Contains($queryKey)) {
         Write-Result @{
             ok = $true

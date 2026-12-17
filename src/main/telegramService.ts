@@ -17,6 +17,27 @@ const contactResultSchema = z.union([
   }),
   z.object({ ok: z.literal(false), message: z.string() }),
 ])
+const recentMessageSchema = z.object({
+  direction: z.enum(['me', 'them']),
+  sender: z.string(),
+  text: z.string(),
+  when: z.string().optional(),
+})
+const historyResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    contact: z.string(),
+    messages: z.array(recentMessageSchema),
+  }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+])
+
+export interface TelegramRecentMessage {
+  direction: 'me' | 'them'
+  sender: string
+  text: string
+  when?: string
+}
 
 export class TelegramMessageService {
   async send(recipient: string, message: string): Promise<{ recipient: string }> {
@@ -59,6 +80,26 @@ export class TelegramMessageService {
         detail: candidate.detail,
       })),
     }
+  }
+
+  async readRecentMessages(
+    recipient: string,
+    count = 3,
+  ): Promise<{ contact: string; messages: TelegramRecentMessage[] }> {
+    const output = await this.runScript('telegram-history.ps1', [
+      '-RecipientBase64',
+      Buffer.from(recipient, 'utf8').toString('base64'),
+      '-Count',
+      String(count),
+    ])
+    let parsed: z.infer<typeof historyResultSchema>
+    try {
+      parsed = historyResultSchema.parse(JSON.parse(output.trim()))
+    } catch {
+      throw new Error('Telegram history reading returned an unreadable result.')
+    }
+    if (!parsed.ok) throw new Error(parsed.message)
+    return { contact: parsed.contact, messages: parsed.messages }
   }
 
   private runScript(script: string, args: string[]): Promise<string> {

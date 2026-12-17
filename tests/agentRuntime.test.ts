@@ -125,6 +125,51 @@ describe('AgentRuntime', () => {
     expect(gateway.execute).toHaveBeenCalledTimes(1)
   })
 
+  it('exposes chat history and recipient-perspective rules to the model', async () => {
+    const readRecentMessages = vi.fn().mockResolvedValue({
+      contact: 'Mi Princesa',
+      messages: [
+        {
+          direction: 'them',
+          sender: 'Mi Princesa',
+          text: 'How do you feel about her?',
+          when: '13:58',
+        },
+      ],
+    })
+    const grounding = new GroundingTools({ history: { readRecentMessages } })
+    const gateway = fakeGateway()
+    const model = scriptedModel([
+      toolCall('call_1', 'read_last_messages', { recipient: 'Mi Princesa', count: 3 }),
+      toolCall('call_2', 'send_message', {
+        platform: 'telegram',
+        recipient: 'Mi Princesa',
+        message: 'I think she is a great coworker.',
+      }),
+      text('Sent: "I think she is a great coworker."'),
+    ])
+
+    await runtime({ model, gateway, grounding }).respond(
+      'She asked how I feel about her. Tell her I think she is a great coworker.',
+    )
+
+    const firstCall = model.calls[0]
+    expect(firstCall.tools.map((tool) => tool.function.name)).toContain('read_last_messages')
+    expect(String(firstCall.messages[0].content)).toContain('Message composition rules')
+    expect(String(firstCall.messages[0].content)).toContain('I love you very much')
+    expect(String(firstCall.messages[0].content)).toContain('read_last_messages')
+    expect(readRecentMessages).toHaveBeenCalledWith('Mi Princesa', 3)
+    expect(model.calls[1].messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: expect.stringContaining('How do you feel about her?'),
+    })
+    expect(gateway.resolveMessageRequest).toHaveBeenCalledWith({
+      recipient: 'Mi Princesa',
+      message: 'I think she is a great coworker.',
+      platform: 'telegram',
+    })
+  })
+
   it('turns an adapter failure into a tool error the model can explain', async () => {
     const gateway = fakeGateway({
       resolveMessageRequest: vi.fn(async () => {

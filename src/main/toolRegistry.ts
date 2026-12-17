@@ -371,12 +371,21 @@ export class ToolRegistry {
       {
         name: 'send_message',
         description:
-          'Send a Telegram message. Only available after the user names the recipient and body explicitly.',
-        parameters: objectParameters({
-          platform: { type: 'string', enum: ['telegram'] },
-          recipient: { type: 'string' },
-          message: { type: 'string' },
-        }),
+          'Send a Telegram message. message must be the final recipient-facing text already rewritten to the recipient\'s perspective (use "you"/"your" for the recipient). Only available after the user names the recipient and body explicitly.',
+        parameters: {
+          type: 'object',
+          properties: {
+            platform: { type: 'string', enum: ['telegram'] },
+            recipient: { type: 'string', description: 'Exact verified Telegram contact name.' },
+            message: {
+              type: 'string',
+              description:
+                'Exact text the recipient reads, rewritten to their perspective. Example: user says "tell her I love her" -> "I love you".',
+            },
+          },
+          required: ['platform', 'recipient', 'message'],
+          additionalProperties: false,
+        },
         risk: 'high',
         plannerExposed: false,
         build(input) {

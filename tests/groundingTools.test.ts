@@ -88,6 +88,43 @@ describe('GroundingTools', () => {
     })
   })
 
+  it('reads recent chat history with sender direction preserved', async () => {
+    const readRecentMessages = vi.fn().mockResolvedValue({
+      contact: 'Mi Princesa',
+      messages: [
+        { direction: 'them', sender: 'Mi Princesa', text: 'How do you feel about her?', when: '13:58' },
+        { direction: 'me', sender: 'You', text: 'She is a good coworker.', when: '13:59' },
+        { direction: 'them', sender: 'Mi Princesa', text: 'Okay.', when: '14:00' },
+      ],
+    })
+    const tools = new GroundingTools({ history: { readRecentMessages } })
+
+    expect(tools.toOpenAiTools().map((tool) => tool.function.name)).toContain('read_last_messages')
+
+    const output = JSON.parse(
+      await tools.run('read_last_messages', { recipient: 'Mi Princesa', count: 3 }),
+    )
+    expect(readRecentMessages).toHaveBeenCalledWith('Mi Princesa', 3)
+    expect(output.contact).toBe('Mi Princesa')
+    expect(output.messages[0]).toMatchObject({
+      from: 'contact',
+      sender: 'Mi Princesa',
+      text: 'How do you feel about her?',
+    })
+    expect(output.messages[1]).toMatchObject({ from: 'user', sender: 'You' })
+  })
+
+  it('clamps the history count and asks the model not to assume missing context', async () => {
+    const readRecentMessages = vi.fn().mockResolvedValue({ contact: 'Mi Princesa', messages: [] })
+    const tools = new GroundingTools({ history: { readRecentMessages } })
+
+    const output = JSON.parse(
+      await tools.run('read_last_messages', { recipient: 'Mi Princesa', count: 99 }),
+    )
+    expect(readRecentMessages).toHaveBeenCalledWith('Mi Princesa', 5)
+    expect(output.note).toContain('Ask the user instead of assuming context')
+  })
+
   it('converts a dependency failure into a tool error instead of throwing', async () => {
     const tools = new GroundingTools({
       contacts: { findContacts: vi.fn().mockRejectedValue(new Error('Telegram is not running.')) },
