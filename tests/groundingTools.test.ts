@@ -140,6 +140,65 @@ describe('GroundingTools', () => {
     expect(output.note).toContain('Ask the user instead of assuming context')
   })
 
+  it('saves and searches durable long-term memory through tools', async () => {
+    const rememberFact = vi.fn()
+    const search = vi.fn().mockReturnValue([
+      {
+        kind: 'fact',
+        topic: 'Mana Bolt analysis',
+        content: 'Lower the mana cost or raise damage.',
+        at: Date.UTC(2026, 11, 1),
+      },
+    ])
+    const tools = new GroundingTools({ memory: { rememberFact, search } })
+
+    expect(tools.toOpenAiTools().map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining(['remember_memory', 'search_memory']),
+    )
+
+    const saved = JSON.parse(
+      await tools.run('remember_memory', {
+        topic: 'Mana Bolt analysis',
+        content: 'Lower the mana cost or raise damage.',
+        aliases: ['mana bolt'],
+      }),
+    )
+    expect(saved).toMatchObject({ ok: true, saved: true })
+    expect(rememberFact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        topic: 'Mana Bolt analysis',
+        aliases: ['mana bolt'],
+        tags: ['agent'],
+      }),
+    )
+
+    const recalled = JSON.parse(await tools.run('search_memory', { query: 'mana bolt' }))
+    expect(search).toHaveBeenCalledWith('mana bolt', 6)
+    expect(recalled.matches[0]).toMatchObject({
+      kind: 'fact',
+      topic: 'Mana Bolt analysis',
+      date: '2026-12-01',
+    })
+  })
+
+  it('resolves a remembered contact alias and remembers newly learned spellings', async () => {
+    const findContacts = vi.fn().mockResolvedValue({
+      candidates: [{ id: '1', name: 'Mi Princesa', detail: 'Telegram contact' }],
+      matchedQuery: 'Mi Princesa',
+    })
+    const rememberContactAlias = vi.fn()
+    const resolveAlias = vi.fn().mockReturnValue({ canonical: 'Mi Princesa' })
+    const tools = new GroundingTools({
+      contacts: { findContacts },
+      memory: { resolveAlias, rememberContactAlias },
+    })
+
+    const output = JSON.parse(await tools.run('find_contacts', { alias: 'Mi Princessa' }))
+    expect(findContacts).toHaveBeenCalledWith('Mi Princesa')
+    expect(output.query).toBe('Mi Princesa')
+    expect(rememberContactAlias).toHaveBeenCalledWith('Mi Princessa', 'Mi Princesa')
+  })
+
   it('converts a dependency failure into a tool error instead of throwing', async () => {
     const tools = new GroundingTools({
       contacts: { findContacts: vi.fn().mockRejectedValue(new Error('Telegram is not running.')) },

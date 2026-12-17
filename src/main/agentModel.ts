@@ -35,6 +35,8 @@ export type AgentModelErrorKind =
   | 'invalid'
   | 'http'
 
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high'
+
 export class AgentModelError extends Error {
   constructor(
     readonly kind: AgentModelErrorKind,
@@ -49,53 +51,116 @@ export interface AgentModel {
   complete(messages: AgentModelMessage[], tools: AgentToolSchema[]): Promise<AgentModelResult>
 }
 
-const toolCallSchema = z.object({
-  id: z.string().min(1),
-  type: z.literal('function'),
-  function: z.object({
-    name: z.string().min(1),
-    arguments: z.string(),
-  }),
-})
-
 const responseSchema = z.object({
-  choices: z
-    .array(
-      z.object({
-        message: z.object({
-          content: z.string().nullable().optional(),
-          tool_calls: z.array(toolCallSchema).max(4).optional(),
-        }),
-      }),
-    )
-    .min(1),
+  output: z.array(z.unknown()),
 })
 
-function toOpenAiMessage(message: AgentModelMessage): Record<string, unknown> {
-  if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
-    return {
-      role: 'assistant',
-      content: message.content,
-      tool_calls: message.toolCalls.map((call) => ({
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: call.arguments },
-      })),
+type ResponseInputItem = Record<string, unknown>
+
+function toResponsesInput(messages: AgentModelMessage[]): ResponseInputItem[] {
+  const items: ResponseInputItem[] = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      items.push({
+        type: 'function_call_output',
+        call_id: message.toolCallId ?? '',
+        output: message.content ?? '',
+      })
+      continue
+    }
+
+    if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+      if (message.content) {
+        items.push({ role: 'assistant', content: message.content })
+      }
+      for (const call of message.toolCalls) {
+        items.push({
+          type: 'function_call',
+          call_id: call.id,
+          name: call.name,
+          arguments: call.arguments,
+        })
+      }
+      continue
+    }
+
+    items.push({ role: message.role, content: message.content ?? '' })
+  }
+  return items
+}
+
+function toResponsesTools(tools: AgentToolSchema[]): Array<Record<string, unknown>> {
+  return tools.map((tool) => ({
+    type: 'function',
+    name: tool.function.name,
+    description: tool.function.description,
+    parameters: tool.function.parameters,
+  }))
+}
+
+function extractText(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const part of content) {
+    if (
+      part &&
+      typeof part === 'object' &&
+      'text' in part &&
+      typeof (part as { text?: unknown }).text === 'string'
+    ) {
+      parts.push((part as { text: string }).text)
     }
   }
-  if (message.role === 'tool') {
-    return { role: 'tool', tool_call_id: message.toolCallId, content: message.content ?? '' }
+  return parts.join('\n')
+}
+
+function parseOutput(output: unknown[]): AgentModelResult {
+  const texts: string[] = []
+  const toolCalls: AgentToolCall[] = []
+
+  for (const item of output) {
+    if (!item || typeof item !== 'object') continue
+    const record = item as Record<string, unknown>
+    if (record.type === 'message') {
+      const text = extractText(record.content)
+      if (text.trim()) texts.push(text.trim())
+      continue
+    }
+    if (
+      record.type === 'function_call' &&
+      typeof record.name === 'string' &&
+      typeof record.arguments === 'string'
+    ) {
+      const id =
+        (typeof record.call_id === 'string' && record.call_id) ||
+        (typeof record.id === 'string' && record.id) ||
+        `call_${toolCalls.length + 1}`
+      toolCalls.push({
+        id,
+        name: record.name,
+        arguments: record.arguments,
+      })
+    }
   }
-  return { role: message.role, content: message.content ?? '' }
+
+  return {
+    content: texts.join('\n').trim() || null,
+    toolCalls,
+  }
 }
 
 export class OpenAiAgentModel implements AgentModel {
+  private readonly reasoningEffort: ReasoningEffort
+
   constructor(
     private readonly apiKey: string | (() => string | null),
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly model = 'gpt-6-luna',
-    private readonly timeoutMs = 30_000,
-  ) {}
+    private readonly timeoutMs = 45_000,
+    reasoningEffort: ReasoningEffort = 'low',
+  ) {
+    this.reasoningEffort = reasoningEffort
+  }
 
   async complete(
     messages: AgentModelMessage[],
@@ -112,21 +177,26 @@ export class OpenAiAgentModel implements AgentModel {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs)
     try {
-      const response = await this.fetchImpl('https://api.openai.com/v1/chat/completions', {
+      const body: Record<string, unknown> = {
+        model: this.model,
+        max_output_tokens: 700,
+        store: false,
+        input: toResponsesInput(messages),
+        tools: toResponsesTools(tools),
+        tool_choice: 'auto',
+        parallel_tool_calls: false,
+      }
+      if (this.reasoningEffort !== 'none') {
+        body.reasoning = { effort: this.reasoningEffort }
+      }
+
+      const response = await this.fetchImpl('https://api.openai.com/v1/responses', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          model: this.model,
-          reasoning_effort: 'none',
-          max_completion_tokens: 500,
-          messages: messages.map(toOpenAiMessage),
-          tools,
-          tool_choice: 'auto',
-          parallel_tool_calls: false,
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       })
 
@@ -139,8 +209,8 @@ export class OpenAiAgentModel implements AgentModel {
         }
         let detail = ''
         try {
-          const body = (await response.json()) as { error?: { message?: string } }
-          detail = body.error?.message ?? ''
+          const payload = (await response.json()) as { error?: { message?: string } }
+          detail = payload.error?.message ?? ''
         } catch {
           detail = ''
         }
@@ -157,15 +227,7 @@ export class OpenAiAgentModel implements AgentModel {
         throw new AgentModelError('invalid', 'The model returned an unexpected response.')
       }
 
-      const message = parsed.choices[0].message
-      return {
-        content: message.content?.trim() || null,
-        toolCalls: (message.tool_calls ?? []).map((call) => ({
-          id: call.id,
-          name: call.function.name,
-          arguments: call.function.arguments,
-        })),
-      }
+      return parseOutput(parsed.output)
     } catch (error) {
       if (error instanceof AgentModelError) throw error
       if (controller.signal.aborted) {

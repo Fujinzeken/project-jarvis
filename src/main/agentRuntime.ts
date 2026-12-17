@@ -32,6 +32,12 @@ export interface AgentActionGateway {
   execute(action: AssistantAction): Promise<ActionExecutionResult>
 }
 
+export interface AgentLongTermMemory {
+  summary(limit?: number): string
+  contextFor(transcript: string, limit?: number): string
+  recordEpisode(user: string, assistant: string, tools: string[]): void
+}
+
 export interface AgentRuntimeDeps {
   model: AgentModel
   registry: ToolRegistry
@@ -39,6 +45,7 @@ export interface AgentRuntimeDeps {
   actions: AgentActionGateway
   session: AgentSession
   getProjects: () => ProjectConfig[]
+  memory?: AgentLongTermMemory
   maxSteps?: number
   trace?: AgentTrace
   now?: () => number
@@ -76,7 +83,12 @@ const ASK_USER_TOOL: AgentToolSchema = {
   },
 }
 
-function systemPrompt(projects: ProjectConfig[], memory: string): string {
+function systemPrompt(
+  projects: ProjectConfig[],
+  sessionMemory: string,
+  longTermMemory: string,
+  longTermContext: string,
+): string {
   const projectNames = projects.map((project) => project.name)
   return (
     'You are Jarvis, a voice-first assistant that operates a Windows desktop. ' +
@@ -115,8 +127,20 @@ function systemPrompt(projects: ProjectConfig[], memory: string): string {
     '- When completing a pending message request, compose the message from the user\'s raw wording for the ' +
     'recipient; never paste stored raw wording verbatim if it refers to the recipient in third person.\n' +
     '- After sending, quote the exact message text in your reply.\n\n' +
+    'Long-term memory rules:\n' +
+    '- You have persistent memory across sessions. Use search_memory when the user refers to prior work, a ' +
+    'previous analysis, a past conversation, a project, or a name and you do not already see the context.\n' +
+    '- Use remember_memory to save durable facts, spelling and name corrections, aliases, preferences, ' +
+    'decisions, and conclusions the user will expect you to recall later. Never store passwords, API keys ' +
+    'or other secrets.\n' +
+    '- When the user corrects a name or spelling, save the canonical spelling and the alias they used. ' +
+    'Do not ask the user to re-explain something that is already in memory.\n' +
+    '- Conversation episodes are saved automatically; save durable conclusions as facts so they can be ' +
+    'recalled without replaying the whole conversation.\n\n' +
     `Configured project names, and no others: ${JSON.stringify(projectNames)}.\n` +
-    (memory ? `\n${memory}\n` : '') +
+    (sessionMemory ? `\n${sessionMemory}\n` : '') +
+    (longTermMemory ? `\nLong-term memory (durable facts):\n${longTermMemory}\n` : '') +
+    (longTermContext ? `\n${longTermContext}\n` : '') +
     '\nIf the user is chatting, asking a question or asking to be taught something, answer directly without a tool call.'
   )
 }
@@ -166,10 +190,17 @@ export class AgentRuntime {
       ...this.deps.grounding.toOpenAiTools(),
       ASK_USER_TOOL,
     ]
+    const longTermMemory = this.deps.memory?.summary() ?? ''
+    const longTermContext = this.deps.memory?.contextFor(text) ?? ''
     const messages: AgentModelMessage[] = [
       {
         role: 'system',
-        content: systemPrompt(this.deps.getProjects(), session.summary()),
+        content: systemPrompt(
+          this.deps.getProjects(),
+          session.summary(),
+          longTermMemory,
+          longTermContext,
+        ),
       },
       ...session.history().slice(0, -1).map((turn) => ({
         role: turn.role,
@@ -179,6 +210,7 @@ export class AgentRuntime {
     ]
 
     const steps: ActionStep[] = []
+    const toolNames: string[] = []
     const executed = new Map<string, ActionExecutionResult>()
 
     for (let stepIndex = 0; stepIndex < this.maxSteps; stepIndex += 1) {
@@ -190,7 +222,12 @@ export class AgentRuntime {
           error instanceof AgentModelError
             ? error.message
             : 'The model request failed. Please try again.'
-        return this.finish({ kind: 'error', response: message, message, steps }, turnId, startedAt)
+        return this.finish(
+          { kind: 'error', response: message, message, steps },
+          turnId,
+          startedAt,
+          { user: text, tools: toolNames },
+        )
       }
 
       this.deps.trace?.record({
@@ -205,10 +242,14 @@ export class AgentRuntime {
       if (completion.toolCalls.length === 0) {
         const response = completion.content ?? this.fallbackResponse(steps)
         session.recordAssistant(response)
-        return this.finish({ kind: 'text', response, steps }, turnId, startedAt)
+        return this.finish({ kind: 'text', response, steps }, turnId, startedAt, {
+          user: text,
+          tools: toolNames,
+        })
       }
 
       for (const call of completion.toolCalls) {
+        toolNames.push(call.name)
         let result
         try {
           result = await this.handleToolCall({
@@ -233,14 +274,17 @@ export class AgentRuntime {
         }
         if (result) {
           session.recordAssistant(result.response)
-          return this.finish(result, turnId, startedAt)
+          return this.finish(result, turnId, startedAt, { user: text, tools: toolNames })
         }
       }
     }
 
     const response = this.fallbackResponse(steps)
     session.recordAssistant(response)
-    return this.finish({ kind: 'text', response, steps }, turnId, startedAt)
+    return this.finish({ kind: 'text', response, steps }, turnId, startedAt, {
+      user: text,
+      tools: toolNames,
+    })
   }
 
   private now(): number {
@@ -251,7 +295,11 @@ export class AgentRuntime {
     turn: AgentTurnResult,
     turnId: string,
     startedAt: number,
+    episode?: { user: string; tools: string[] },
   ): AgentTurnResult {
+    if (episode) {
+      this.deps.memory?.recordEpisode(episode.user, turn.response, episode.tools)
+    }
     this.deps.trace?.record({
       type: 'turn-end',
       turnId,

@@ -56,6 +56,8 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 `AgentSession` keeps a bounded in-memory turn history (16 turns, 15 minutes), the last recipient/app/project/session/file, and any pending request slots. This is what makes pronouns, "send it to her" and a follow-up like "tell her I love her" resolve to the same task.
 
+`MemoryStore` is the durable layer at `userData/memory.json`. It stores bounded facts (topic/content/aliases/canonical/pinned), automatically recorded turn episodes, and learned name/spelling aliases. Each turn injects a compact fact summary and keyword-relevant memories into the prompt, and the model can call `search_memory`/`remember_memory`. The model transport uses the OpenAI Responses API with `reasoning.effort = low`, since `/v1/chat/completions` rejects reasoning with function tools for `gpt-6-luna`.
+
 A turn allows at most four tool steps. Each result is appended to the model context, so the model can verify, retry or explain rather than claiming success blindly. Duplicate calls are detected and not re-executed. `type_text` and other medium/high-risk tools still go through policy and confirmation.
 
 `JsonlTrace` writes one line per turn to `userData/logs/agent-trace.jsonl`: transcript, model decision, tool name/arguments, result and duration. It is local, capped and rotated, and contains no audio.

@@ -8,7 +8,11 @@ import type {
   AgentToolSchema,
 } from '../src/main/agentModel'
 import { AgentModelError } from '../src/main/agentModel'
-import { AgentRuntime, type AgentActionGateway } from '../src/main/agentRuntime'
+import {
+  AgentRuntime,
+  type AgentActionGateway,
+  type AgentLongTermMemory,
+} from '../src/main/agentRuntime'
 import { AgentSession } from '../src/main/agentSession'
 import { MemoryTrace, type AgentTrace } from '../src/main/agentTrace'
 import { GroundingTools } from '../src/main/groundingTools'
@@ -81,6 +85,7 @@ function runtime(options: {
   gateway?: AgentActionGateway
   session?: AgentSession
   grounding?: GroundingTools
+  memory?: AgentLongTermMemory
   maxSteps?: number
   trace?: AgentTrace
 }) {
@@ -90,6 +95,7 @@ function runtime(options: {
     grounding: options.grounding ?? new GroundingTools(),
     actions: options.gateway ?? fakeGateway(),
     session: options.session ?? new AgentSession(),
+    memory: options.memory,
     getProjects: () => [],
     maxSteps: options.maxSteps,
     trace: options.trace,
@@ -195,6 +201,45 @@ describe('AgentRuntime', () => {
       role: 'tool',
       content: expect.stringContaining('Telegram is not installed.'),
     })
+  })
+
+  it('injects long-term memory and records each turn as an episode', async () => {
+    const memory = {
+      summary: vi.fn().mockReturnValue('- Mana Bolt analysis: Lower the mana cost or raise damage.'),
+      contextFor: vi
+        .fn()
+        .mockReturnValue(
+          'Possibly relevant long-term memory:\n- (2026-12-01, past session) We analyzed the mana bolt numbers.',
+        ),
+      recordEpisode: vi.fn(),
+    }
+    const grounding = new GroundingTools({
+      memory: { search: vi.fn().mockReturnValue([]), rememberFact: vi.fn() },
+    })
+    const model = scriptedModel([text('The analysis was to lower the mana cost.')])
+
+    const turn = await runtime({ model, memory, grounding }).respond(
+      'speaking about mana bolt, what was your analysis?',
+    )
+
+    const systemPrompt = String(model.calls[0].messages[0].content)
+    expect(systemPrompt).toContain('Long-term memory (durable facts)')
+    expect(systemPrompt).toContain('Mana Bolt analysis')
+    expect(systemPrompt).toContain('Possibly relevant long-term memory')
+    expect(systemPrompt).toContain('search_memory')
+    expect(systemPrompt).toContain('remember_memory')
+    expect(model.calls[0].tools.map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining(['search_memory', 'remember_memory']),
+    )
+    expect(memory.contextFor).toHaveBeenCalledWith(
+      'speaking about mana bolt, what was your analysis?',
+    )
+    expect(turn.kind).toBe('text')
+    expect(memory.recordEpisode).toHaveBeenCalledWith(
+      'speaking about mana bolt, what was your analysis?',
+      'The analysis was to lower the mana cost.',
+      [],
+    )
   })
 
   it('records a trace that shows the decision and the tool result', async () => {

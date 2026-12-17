@@ -37,12 +37,35 @@ export interface GroundingChatHistory {
   }>
 }
 
+export interface GroundingMemory {
+  rememberFact?(input: {
+    topic: string
+    content: string
+    aliases?: string[]
+    canonical?: string
+    tags?: string[]
+    pinned?: boolean
+  }): unknown
+  search?(
+    query: string,
+    limit?: number,
+  ): Array<{
+    kind: 'fact' | 'episode'
+    topic?: string
+    content: string
+    at: number
+  }>
+  resolveAlias?(alias: string): { canonical?: string } | undefined
+  rememberContactAlias?(alias: string, canonical: string): void
+}
+
 export interface GroundingDeps {
   contacts?: GroundingContactFinder
   windows?: GroundingWindowLister
   files?: GroundingFileSearcher
   sessions?: GroundingSessionLister
   history?: GroundingChatHistory
+  memory?: GroundingMemory
 }
 
 export interface GroundingToolSchema {
@@ -72,6 +95,15 @@ function parseText(value: unknown, field: string): string | null {
 
 function result(value: unknown): string {
   return JSON.stringify(value)
+}
+
+function compact(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function clip(value: string, limit: number): string {
+  const trimmed = value.trim()
+  return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed
 }
 
 /**
@@ -145,6 +177,56 @@ export class GroundingTools {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'search_memory',
+        description:
+          'Search long-term memory (durable facts, names, spellings, preferences, and past sessions) before asking the user to repeat context. Use when the user refers to prior work, a previous analysis, or a topic discussed before.',
+        parameters: objectParameters({
+          query: {
+            type: 'string',
+            description: 'Topic, name, or question keywords to recall from long-term memory.',
+          },
+        }),
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'remember_memory',
+        description:
+          'Save a durable fact, spelling correction, name alias, preference, project decision, or conclusion to long-term memory so future sessions can recall it. Never store passwords, API keys or other secrets.',
+        parameters: {
+          type: 'object',
+          properties: {
+            topic: {
+              type: 'string',
+              description: 'Short stable subject, for example "Telegram contact: Mi Princesa" or "Mana Bolt analysis".',
+            },
+            content: {
+              type: 'string',
+              description: 'The fact or decision to remember, concise and self-contained.',
+            },
+            aliases: {
+              type: 'array',
+              description: 'Other spellings or names that refer to the same thing.',
+              items: { type: 'string' },
+            },
+            canonical: {
+              type: 'string',
+              description: 'Exact canonical spelling/name when this memory resolves an alias.',
+            },
+            pinned: {
+              type: 'boolean',
+              description: 'Keep this fact in the core prompt summary.',
+            },
+          },
+          required: ['topic', 'content'],
+          additionalProperties: false,
+        },
+      },
+    },
   ]
 
   constructor(private readonly deps: GroundingDeps = {}) {}
@@ -166,6 +248,9 @@ export class GroundingTools {
           return Boolean(this.deps.sessions)
         case 'read_last_messages':
           return Boolean(this.deps.history)
+        case 'search_memory':
+        case 'remember_memory':
+          return Boolean(this.deps.memory)
         default:
           return false
       }
@@ -189,6 +274,10 @@ export class GroundingTools {
           return await this.listAgentSessions()
         case 'read_last_messages':
           return await this.readLastMessages(input)
+        case 'search_memory':
+          return await this.searchMemory(input)
+        case 'remember_memory':
+          return await this.rememberMemory(input)
         default:
           return result({ error: `Unknown tool: ${name}` })
       }
@@ -203,8 +292,10 @@ export class GroundingTools {
     if (!this.deps.contacts) return result({ error: 'Contact lookup is unavailable.' })
     const alias = parseText(input, 'alias')
     if (!alias) return result({ error: 'A contact name is required.' })
-    const search = await this.deps.contacts.findContacts(alias)
-    const searched = search.matchedQuery ?? alias
+    const remembered = this.deps.memory?.resolveAlias?.(alias)
+    const lookup = remembered?.canonical ?? alias
+    const search = await this.deps.contacts.findContacts(lookup)
+    const searched = search.matchedQuery ?? lookup
     if (search.candidates.length === 0) {
       return result({
         query: searched,
@@ -214,6 +305,17 @@ export class GroundingTools {
           `No contact matches "${alias}". Do not invent one. If the spelling may be wrong, ask the user or retry with a spelling correction.`,
       })
     }
+
+    const exact = search.candidates.find(
+      (candidate) =>
+        compact(candidate.name) === compact(alias) || compact(candidate.name) === compact(searched),
+    )
+    const canonical = exact?.name ?? (search.candidates.length === 1 ? search.candidates[0].name : null)
+    if (canonical) {
+      this.deps.memory?.rememberContactAlias?.(alias, canonical)
+      if (searched !== alias) this.deps.memory?.rememberContactAlias?.(searched, canonical)
+    }
+
     return result({
       query: searched,
       candidates: search.candidates.map((candidate) => ({
@@ -288,5 +390,55 @@ export class GroundingTools {
         when: message.when,
       })),
     })
+  }
+
+  private async searchMemory(input: unknown): Promise<string> {
+    if (!this.deps.memory?.search) return result({ error: 'Long-term memory is unavailable.' })
+    const query = parseText(input, 'query')
+    if (!query) return result({ error: 'A memory query is required.' })
+    const matches = this.deps.memory.search(query, 6)
+    if (matches.length === 0) {
+      return result({
+        query,
+        matches: [],
+        note: 'Nothing relevant in long-term memory.',
+      })
+    }
+    return result({
+      query,
+      matches: matches.map((match) => ({
+        kind: match.kind,
+        topic: match.topic,
+        content: clip(match.content, 800),
+        date: new Date(match.at).toISOString().slice(0, 10),
+      })),
+    })
+  }
+
+  private async rememberMemory(input: unknown): Promise<string> {
+    if (!this.deps.memory?.rememberFact) {
+      return result({ error: 'Long-term memory is unavailable.' })
+    }
+    const record =
+      typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+    const topic = parseText(input, 'topic')
+    const content = parseText(input, 'content')
+    if (!topic || !content) {
+      return result({ error: 'Both topic and content are required.' })
+    }
+    const aliases = Array.isArray(record.aliases)
+      ? record.aliases.filter((value): value is string => typeof value === 'string')
+      : []
+    const canonical = parseText(input, 'canonical') ?? undefined
+    const pinned = typeof record.pinned === 'boolean' ? record.pinned : undefined
+    this.deps.memory.rememberFact({
+      topic,
+      content,
+      aliases,
+      canonical,
+      pinned,
+      tags: ['agent'],
+    })
+    return result({ ok: true, topic, saved: true })
   }
 }

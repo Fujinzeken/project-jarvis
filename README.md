@@ -147,7 +147,7 @@ This is a medium-risk action and is not available for autonomous model selection
 
 Jarvis is a single tool-using agent, not a phrase matcher in front of a chat model:
 
-- Every turn goes to the model with the full tool list, session memory and read-only grounding tools.
+- Every turn goes to the model with the full tool list, session memory, long-term memory and read-only grounding tools. The model is called through the OpenAI Responses API with reasoning enabled (`reasoning.effort = low`) so it can reconcile corrections and context before calling a tool.
 - The model decides whether to answer, call a tool, or ask one short clarifying question (`ask_user`).
 - Typed tools are validated in the main process. Risk is enforced by policy and confirmation, not by hiding capabilities from the model.
 - One turn can run up to four tool steps. Every result is fed back so the model can verify, retry or explain what happened.
@@ -156,6 +156,16 @@ Jarvis is a single tool-using agent, not a phrase matcher in front of a chat mod
 - The session remembers the last recipient, app, project, session, file and pending request for 15 minutes. That is what makes “her”, “it”, and a follow-up like “tell her I love her” work.
 - If a request is missing a detail, the model asks and the partial request is stored. The next answer completes it instead of starting a new conversation.
 - A side-effecting action still passes through the same typed validator, policy engine and confirmation state machine as before; the model never receives raw shell access.
+
+### Short-term and long-term memory
+
+- **Short-term:** the in-process `AgentSession` keeps up to 16 turns, the last 15 minutes, pending request slots, pronouns and the last action result.
+- **Long-term:** `MemoryStore` persists to `%APPDATA%\project-jarvis\memory.json` (bounded, local, atomic writes):
+  - durable facts, preferences, project decisions and conclusions saved through `remember_memory`,
+  - recent turn episodes recorded automatically so “speaking about X, what was your analysis?” can recall earlier work,
+  - learned name/spelling aliases from contact lookups and successful sends (for example `Mi Princessa → Mi Princesa`).
+- Every turn injects a compact fact summary plus keyword-relevant memories into the prompt. The agent can also call `search_memory` for a deeper recall, and `remember_memory` to store a correction or conclusion explicitly.
+- Memory is filesystem-local state, not a cloud vector database. Deleting `memory.json` resets long-term memory; passwords, API keys and other secrets are never stored.
 
 ### OpenCode coding-agent bridge
 
@@ -230,11 +240,11 @@ Electron's normal `globalShortcut` API cannot detect modifier-only key releases.
 
 - **Default speech-to-text:** `System.Speech.Recognition.SpeechRecognitionEngine` with its installed desktop recognizer and a dictation grammar. No network request is made in this mode.
 - **Optional cloud speech-to-text:** OpenAI `gpt-transcribe` through the audio transcriptions API. A saved, authenticated key selects this provider automatically. Audio is sent only after the user releases Ctrl.
-- **Optional cloud intent planning:** OpenAI `gpt-6-luna` decides each turn whether to answer, call a typed tool or ask one clarifying question. Desktop actions require a configured key; transcription and speech still work without one. At current list pricing this is a fraction of a cent per turn.
+- **Optional cloud intent planning:** OpenAI `gpt-6-luna` via the Responses API with reasoning decides each turn whether to answer, call a typed tool or ask one clarifying question. Desktop actions require a configured key; transcription and speech still work without one. At current list pricing this is a fraction of a cent per turn.
 - Chromium records the microphone. The renderer decodes and resamples the result to mono 16 kHz PCM WAV in memory.
 - In local mode, WAV bytes go through stdin to a short-lived PowerShell process using a memory stream. **No audio file is created.**
 - **Text-to-speech:** Windows `System.Speech.Synthesis.SpeechSynthesizer` plays through the default audio device using the installed system voice. The app does not use a browser speech engine, remote voice, or TTS credential. Use **Settings → Test system voice** to verify output.
-- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it.
+- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it. Long-term memory facts and recent turn episodes are stored locally at `%APPDATA%\project-jarvis\memory.json`; delete that file to reset memory.
 
 Windows recognition quality depends on the microphone, language pack, voice, and technical vocabulary. OpenAI is available because the default system engine can be materially less accurate, especially for names and code terms.
 
@@ -265,6 +275,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the platform trade-offs and securit
 - Desktop actions require an OpenAI API key because the model now chooses the tools. Without a key, transcription and speech still work, but Jarvis cannot plan an action.
 - General file opening by model-selected path is refused unless the path came from `search_files` or an explicit user command.
 - The legacy regex planner is still present in `actions.ts` as internal, test-covered code but is no longer reachable from the app; removing it is the next cleanup step.
+- Long-term recall uses a local keyword/token index plus a prompt summary, not embeddings. A paraphrase sharing no words with the earlier episode may need an explicit `search_memory` query.
 
 ## Next smallest step
 

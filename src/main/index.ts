@@ -45,6 +45,7 @@ import { WindowsDesktopAdapter } from './desktopAdapter'
 import { FileResolver } from './fileResolver'
 import { GroundingTools } from './groundingTools'
 import { HoldShortcutManager } from './holdShortcut'
+import { MemoryStore } from './memoryStore'
 import { OpenCodeService } from './openCodeService'
 import { createDefaultToolRegistry } from './toolRegistry'
 import { WorkspaceProjectResolver } from './projectResolver'
@@ -414,6 +415,7 @@ if (app.requestSingleInstanceLock()) {
   const researcher = new WebResearchService(() => credentials.getApiKey())
   const conversation = new ConversationService(() => credentials.getApiKey())
   const agentSession = new AgentSession()
+  const memory = new MemoryStore(join(app.getPath('userData'), 'memory.json'))
   const openCode = new OpenCodeService(
     () => credentials.getApiKey(),
     fetch,
@@ -441,7 +443,12 @@ if (app.requestSingleInstanceLock()) {
     fileResolver,
     undefined,
     textHandoff,
-    (action, result) => agentSession.rememberResult(action.type, result.ok, result.message),
+    (action, result) => {
+      agentSession.rememberResult(action.type, result.ok, result.message)
+      if (result.ok && action.type === 'send_message') {
+        memory.rememberContactAlias(action.alias ?? action.recipient, action.recipient)
+      }
+    },
   )
   const agent = new AgentRuntime({
     model: new OpenAiAgentModel(() => credentials.getApiKey(), fetch),
@@ -452,9 +459,11 @@ if (app.requestSingleInstanceLock()) {
       files: fileResolver,
       sessions: openCode,
       history: telegram,
+      memory,
     }),
     actions,
     session: agentSession,
+    memory,
     getProjects: () => settings.get().projects,
     trace: new JsonlTrace(join(app.getPath('userData'), 'logs', 'agent-trace.jsonl')),
   })
@@ -473,6 +482,7 @@ if (app.requestSingleInstanceLock()) {
     settings.load(),
     contacts.load(),
     credentials.load(),
+    memory.load(),
     sttProvider.initialize(),
     hotkeys.start(),
   ])
