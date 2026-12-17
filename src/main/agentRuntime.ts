@@ -88,6 +88,10 @@ function systemPrompt(projects: ProjectConfig[], memory: string): string {
     'Grounding rules:\n' +
     '- Never invent contacts, apps, projects, sessions, file paths, URLs or message contents.\n' +
     '- Call find_contacts before send_message when the contact name is partial, ambiguous or a pronoun.\n' +
+    '- If the user corrects a spelling, apply the correction literally before searching. Never claim a ' +
+    'spelling or search term different from what the tool call actually used; quote the returned query.\n' +
+    '- If find_contacts returns no candidates, do not propose sending to an unrelated contact and do not ' +
+    'guess another person. Ask the user for the exact spelling or confirm the contact.\n' +
     '- If session memory already names the last recipient and the user says her, him or them, use that contact directly rather than searching for the pronoun.\n' +
     '- Call list_open_windows before focus_app or type_text when the target is unclear.\n' +
     '- Call search_files before open_path when the user names a file loosely.\n' +

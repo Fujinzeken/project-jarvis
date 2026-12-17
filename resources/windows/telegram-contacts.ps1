@@ -137,7 +137,7 @@ public static class JarvisTelegramContactsWindow {
             if ($label -match '^(Channel|Group|Bot)\b') { continue }
             $labelKey = ConvertTo-Compact $label
             if ($labelKey.Length -lt 2) { continue }
-            if (-not ($labelKey.Contains($queryKey) -or $queryKey.Contains($labelKey))) { continue }
+            if (-not $labelKey.Contains($queryKey)) { continue }
             if ($seen.ContainsKey($labelKey)) { continue }
             $seen[$labelKey] = $true
             $candidates += [pscustomobject]@{ name = $label; detail = 'Telegram contact' }

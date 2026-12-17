@@ -39,6 +39,14 @@ export interface TelegramRecentMessage {
   when?: string
 }
 
+/**
+ * Collapses runs of the same letter ("Princessa" -> "Princesa"). Used only as
+ * a fallback spelling normalization after an exact search returns nothing.
+ */
+export function collapseRepeatedLetters(value: string): string {
+  return value.replace(/([A-Za-z\u00C0-\u024F])\1+/g, '$1')
+}
+
 export class TelegramMessageService {
   async send(recipient: string, message: string): Promise<{ recipient: string }> {
     const output = await this.runScript('telegram-message.ps1', [
@@ -58,7 +66,55 @@ export class TelegramMessageService {
     return { recipient: parsed.recipient }
   }
 
+  /**
+   * Looks up a contact, retrying once with doubled letters collapsed. Speech
+   * recognition frequently writes "Princessa" for "Princesa"; the retry is a
+   * generic spelling normalization, not a hardcoded name.
+   */
   async findContacts(alias: string): Promise<{
+    candidates: ClarificationCandidate[]
+    message?: string
+    matchedQuery?: string
+  }> {
+    const direct = await this.searchContacts(alias)
+    if (direct.candidates.length > 0) {
+      return { ...direct, matchedQuery: alias.trim() }
+    }
+
+    const normalized = collapseRepeatedLetters(alias).trim()
+    if (
+      normalized.length >= 3 &&
+      normalized.toLowerCase() !== alias.trim().toLowerCase()
+    ) {
+      const retry = await this.searchContacts(normalized)
+      if (retry.candidates.length > 0) {
+        return { ...retry, matchedQuery: normalized }
+      }
+    }
+    return direct
+  }
+
+  async readRecentMessages(
+    recipient: string,
+    count = 3,
+  ): Promise<{ contact: string; messages: TelegramRecentMessage[] }> {
+    const output = await this.runScript('telegram-history.ps1', [
+      '-RecipientBase64',
+      Buffer.from(recipient, 'utf8').toString('base64'),
+      '-Count',
+      String(count),
+    ])
+    let parsed: z.infer<typeof historyResultSchema>
+    try {
+      parsed = historyResultSchema.parse(JSON.parse(output.trim()))
+    } catch {
+      throw new Error('Telegram history reading returned an unreadable result.')
+    }
+    if (!parsed.ok) throw new Error(parsed.message)
+    return { contact: parsed.contact, messages: parsed.messages }
+  }
+
+  private async searchContacts(alias: string): Promise<{
     candidates: ClarificationCandidate[]
     message?: string
   }> {
@@ -80,26 +136,6 @@ export class TelegramMessageService {
         detail: candidate.detail,
       })),
     }
-  }
-
-  async readRecentMessages(
-    recipient: string,
-    count = 3,
-  ): Promise<{ contact: string; messages: TelegramRecentMessage[] }> {
-    const output = await this.runScript('telegram-history.ps1', [
-      '-RecipientBase64',
-      Buffer.from(recipient, 'utf8').toString('base64'),
-      '-Count',
-      String(count),
-    ])
-    let parsed: z.infer<typeof historyResultSchema>
-    try {
-      parsed = historyResultSchema.parse(JSON.parse(output.trim()))
-    } catch {
-      throw new Error('Telegram history reading returned an unreadable result.')
-    }
-    if (!parsed.ok) throw new Error(parsed.message)
-    return { contact: parsed.contact, messages: parsed.messages }
   }
 
   private runScript(script: string, args: string[]): Promise<string> {

@@ -36,6 +36,21 @@ describe('GroundingTools', () => {
     ])
   })
 
+  it('reports the spelling that actually matched after a retry', async () => {
+    const tools = new GroundingTools({
+      contacts: {
+        findContacts: vi.fn().mockResolvedValue({
+          candidates: [{ id: '1', name: 'Mi Princesa', detail: 'Telegram contact' }],
+          matchedQuery: 'Mi Princesa',
+        }),
+      },
+    })
+
+    const output = JSON.parse(await tools.run('find_contacts', { alias: 'Mi Princessa' }))
+    expect(output.query).toBe('Mi Princesa')
+    expect(output.candidates).toEqual([{ name: 'Mi Princesa', detail: 'Telegram contact' }])
+  })
+
   it('tells the model not to invent a contact when the search is empty', async () => {
     const tools = new GroundingTools({
       contacts: {

@@ -1,7 +1,11 @@
 import type { ClarificationCandidate } from '../shared/actions'
 
 export interface GroundingContactFinder {
-  findContacts(alias: string): Promise<{ candidates: ClarificationCandidate[]; message?: string }>
+  findContacts(alias: string): Promise<{
+    candidates: ClarificationCandidate[]
+    message?: string
+    matchedQuery?: string
+  }>
 }
 
 export interface GroundingWindowLister {
@@ -200,13 +204,18 @@ export class GroundingTools {
     const alias = parseText(input, 'alias')
     if (!alias) return result({ error: 'A contact name is required.' })
     const search = await this.deps.contacts.findContacts(alias)
+    const searched = search.matchedQuery ?? alias
     if (search.candidates.length === 0) {
       return result({
+        query: searched,
         candidates: [],
-        note: search.message ?? `No contact matches "${alias}". Do not invent one.`,
+        note:
+          search.message ??
+          `No contact matches "${alias}". Do not invent one. If the spelling may be wrong, ask the user or retry with a spelling correction.`,
       })
     }
     return result({
+      query: searched,
       candidates: search.candidates.map((candidate) => ({
         name: candidate.name,
         detail: candidate.detail,
