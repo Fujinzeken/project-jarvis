@@ -3,12 +3,17 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type {
+  ResearchDecision,
   ResearchJobProgress,
   ResearchSource,
   ResearchStage,
 } from '../shared/research'
 import type { AgentTrace } from './agentTrace'
-import type { ResearchReasoner, ResearchSynthesis } from './researchReasoner'
+import type {
+  ResearchReasoner,
+  ResearchReflection,
+  ResearchSynthesis,
+} from './researchReasoner'
 import { decodeHtmlEntities, type SearchProvider } from './searchProvider'
 
 const DEFAULT_MAX_QUERIES = 5
@@ -62,6 +67,8 @@ interface JobRecord {
   cancelled: boolean
   done: Promise<ResearchJobProgress>
   resolveDone: (progress: ResearchJobProgress) => void
+  answerResolver?: (answer: string) => void
+  answerRejecter?: (reason: Error) => void
 }
 
 class ResearchCancelled extends Error {
@@ -242,18 +249,53 @@ export class ResearchJobManager {
   }
 
   cancel(jobId?: string): ResearchJobProgress | null {
-    const record = jobId ? this.jobs.get(jobId) : this.latestRunningRecord()
+    const record = jobId ? this.jobs.get(jobId) : this.latestActiveRecord()
     if (!record) return null
-    if (record.progress.status === 'running') {
+    if (record.progress.status === 'running' || record.progress.status === 'awaiting_input') {
       record.cancelled = true
       record.controller.abort()
+      const rejecter = record.answerRejecter
+      record.answerResolver = undefined
+      record.answerRejecter = undefined
       record.progress.status = 'cancelled'
       record.progress.stage = 'cancelled'
       record.progress.detail = 'Research cancelled.'
+      record.progress.question = undefined
+      record.progress.options = undefined
       record.progress.updatedAt = this.now()
+      if (rejecter) rejecter(new ResearchCancelled())
       this.emit(record)
       record.resolveDone(this.snapshot(record.progress))
     }
+    return this.snapshot(record.progress)
+  }
+
+  /**
+   * Supplies the user's answer to the latest (or specified) research job that
+   * is waiting at a HITL checkpoint and resumes it.
+   */
+  answer(jobId: string | undefined, answer: string): ResearchJobProgress | null {
+    const record = jobId ? this.jobs.get(jobId) : this.latestAwaitingRecord()
+    if (!record) return null
+    if (record.progress.status !== 'awaiting_input' || !record.answerResolver) return null
+    const text = answer.trim().slice(0, 1_000)
+    if (!text) return null
+
+    const resolver = record.answerResolver
+    record.answerResolver = undefined
+    record.answerRejecter = undefined
+    record.progress.decisions = [
+      ...(record.progress.decisions ?? []),
+      { question: record.progress.question ?? '', answer: text },
+    ]
+    record.progress.question = undefined
+    record.progress.options = undefined
+    record.progress.status = 'running'
+    record.progress.stage = 'reflecting'
+    record.progress.detail = 'Applying your decision'
+    record.progress.updatedAt = this.now()
+    this.emit(record)
+    resolver(text)
     return this.snapshot(record.progress)
   }
 
@@ -287,10 +329,23 @@ export class ResearchJobManager {
     return null
   }
 
-  private latestRunningRecord(): JobRecord | null {
+  private latestActiveRecord(): JobRecord | null {
     for (let index = this.order.length - 1; index >= 0; index -= 1) {
       const record = this.jobs.get(this.order[index])
-      if (record?.progress.status === 'running') return record
+      if (
+        record?.progress.status === 'running' ||
+        record?.progress.status === 'awaiting_input'
+      ) {
+        return record
+      }
+    }
+    return null
+  }
+
+  private latestAwaitingRecord(): JobRecord | null {
+    for (let index = this.order.length - 1; index >= 0; index -= 1) {
+      const record = this.jobs.get(this.order[index])
+      if (record?.progress.status === 'awaiting_input') return record
     }
     return null
   }
@@ -300,6 +355,8 @@ export class ResearchJobManager {
       ...progress,
       queries: [...progress.queries],
       sources: progress.sources ? progress.sources.map((source) => ({ ...source })) : undefined,
+      options: progress.options ? [...progress.options] : undefined,
+      decisions: progress.decisions ? progress.decisions.map((entry) => ({ ...entry })) : undefined,
     }
   }
 
@@ -343,10 +400,11 @@ export class ResearchJobManager {
       10_000,
       15 * 60_000,
     )
-    const deadline = progress.startedAt + maxDuration
+    let deadline = progress.startedAt + maxDuration
     const sources = new Map<string, CollectedSource>()
     const queried = new Set<string>()
     const readUrls = new Set<string>()
+    const decisions: ResearchDecision[] = []
     let pagesRead = 0
 
     const check = () => {
@@ -446,23 +504,49 @@ export class ResearchJobManager {
       await searchQueries(queries)
       await readPages(maxPages)
 
-      const remainingQueries = maxQueries - progress.queries.length
-      if (remainingQueries > 0 && sources.size > 0) {
+      if (sources.size > 0) {
         check()
         this.setStage(record, 'reflecting', 'Reviewing coverage and gaps')
-        let more: string[] = []
+        let reflection: ResearchReflection = { moreQueries: [] }
         try {
-          more = await this.deps.reasoner.reflect(
+          reflection = await this.deps.reasoner.reflect(
             progress.topic,
-            this.buildDigest([...sources.values()].slice(0, 8)),
+            this.buildDigest([...sources.values()].slice(0, 8), decisions),
             signal,
           )
         } catch (error) {
           if (record.cancelled || error instanceof ResearchCancelled) throw new ResearchCancelled()
         }
+
+        if (reflection.question) {
+          const waitStarted = this.now()
+          const answer = await this.pauseForInput(
+            record,
+            reflection.question.text,
+            reflection.question.options,
+            signal,
+          )
+          deadline += this.now() - waitStarted
+          decisions.push({ question: reflection.question.text, answer })
+          progress.decisions = decisions.map((entry) => ({ ...entry }))
+          check()
+          this.setStage(record, 'reflecting', 'Applying your decision')
+          try {
+            reflection = await this.deps.reasoner.reflect(
+              progress.topic,
+              this.buildDigest([...sources.values()].slice(0, 8), decisions),
+              signal,
+              { context: answer, allowQuestion: false },
+            )
+          } catch (error) {
+            if (record.cancelled || error instanceof ResearchCancelled) throw new ResearchCancelled()
+            reflection = { moreQueries: [] }
+          }
+        }
+
         const fresh = uniqueQueries(
-          more.filter((query) => !queried.has(query.toLowerCase())),
-          remainingQueries,
+          (reflection.moreQueries ?? []).filter((query) => !queried.has(query.toLowerCase())),
+          Math.max(0, maxQueries - progress.queries.length),
         )
         if (fresh.length > 0) {
           progress.queries = [...progress.queries, ...fresh]
@@ -484,7 +568,7 @@ export class ResearchJobManager {
       try {
         synthesis = await this.deps.reasoner.synthesize(
           progress.topic,
-          this.buildDigest(collected),
+          this.buildDigest(collected, decisions),
           collected.map((entry) => entry.source),
           signal,
         )
@@ -571,15 +655,47 @@ export class ResearchJobManager {
     }
   }
 
-  private buildDigest(collected: CollectedSource[]): string {
-    return collected
+  private pauseForInput(
+    record: JobRecord,
+    question: string,
+    options: string[],
+    signal: AbortSignal,
+  ): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const progress = record.progress
+      progress.status = 'awaiting_input'
+      progress.stage = 'awaiting_input'
+      progress.detail = 'Waiting for your answer'
+      progress.question = question
+      progress.options = options
+      progress.updatedAt = this.now()
+      record.answerResolver = resolve
+      record.answerRejecter = reject
+      const onAbort = () => reject(new ResearchCancelled())
+      if (signal.aborted) {
+        reject(new ResearchCancelled())
+        return
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      this.emit(record)
+    })
+  }
+
+  private buildDigest(collected: CollectedSource[], decisions: ResearchDecision[] = []): string {
+    const findings = collected
       .map((entry, index) => {
         const snippets = entry.snippets.slice(0, 3).join(' ')
         const excerpt = entry.excerpts.join(' ').slice(0, 1_200)
         return `[${index + 1}] ${entry.source.title}\n${entry.source.url}\n${snippets}\n${excerpt}`.trim()
       })
       .join('\n\n')
-      .slice(0, MAX_DIGEST_CHARS)
+    const decisionBlock =
+      decisions.length > 0
+        ? `\n\nUser decisions during this research:\n${decisions
+            .map((entry) => `- Q: ${entry.question}\n  A: ${entry.answer}`)
+            .join('\n')}`
+        : ''
+    return `${findings}${decisionBlock}`.slice(0, MAX_DIGEST_CHARS)
   }
 
   private fallbackSynthesis(topic: string, collected: CollectedSource[]): ResearchSynthesis {

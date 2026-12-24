@@ -108,6 +108,11 @@ function systemPrompt(
     'not delivery instructions such as "save the report" or "tell me when done". It runs in the background. ' +
     'Tell the user what question is being researched and that you will report the summary when it finishes. ' +
     'Do not poll it in the same turn; use get_research_status only if the user asks about the research.\n' +
+    '- If a research job is waiting for input, relay its question and options briefly. When the user replies ' +
+    '(for example "broaden it" or "keep the scope"), call answer_research_job with their answer; a short reply ' +
+    'while a research job is awaiting input refers to that question. If they say cancel or stop, call ' +
+    'cancel_research_job instead. If you do not know the pending question, call get_research_status first. ' +
+    'After answering, tell the user the research is continuing in the background.\n' +
     '- Call open_url only to open a specific URL the user gave or that you already know. Call open_app only ' +
     'with a real installed app name such as Chrome, Edge or VS Code; "browser" is not an app name.\n' +
     '- If the user corrects a spelling, apply the correction literally before searching. Never claim a ' +

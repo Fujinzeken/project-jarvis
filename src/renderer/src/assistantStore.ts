@@ -618,6 +618,23 @@ export function createAssistantStore(services: AssistantServices) {
 
       handleResearchUpdate: (progress) => {
         set({ researchJob: progress })
+        if (progress.status === 'awaiting_input') {
+          const question = progress.question?.trim() || 'The research needs your input.'
+          const options = (progress.options ?? []).filter(Boolean)
+          const prompt = options.length
+            ? `${question} Options: ${options.join(' or ')}.`
+            : question
+          const current = get()
+          if (current.status === 'idle') {
+            const activeOperation = ++operation
+            services.tts.stop()
+            set({ response: prompt, error: null, notice: null })
+            void speakResponse(prompt, activeOperation)
+          } else {
+            set({ notice: `Research needs your input: ${question}` })
+          }
+          return
+        }
         if (progress.status === 'running') {
           set({ notice: `Research: ${progress.detail}` })
           return

@@ -7,9 +7,29 @@ export interface ResearchSynthesis {
   summary: string
 }
 
+export interface ResearchQuestion {
+  text: string
+  options: string[]
+}
+
+export interface ResearchReflection {
+  moreQueries: string[]
+  question?: ResearchQuestion
+}
+
+export interface ResearchReflectOptions {
+  context?: string
+  allowQuestion?: boolean
+}
+
 export interface ResearchReasoner {
   plan(topic: string, signal?: AbortSignal): Promise<string[]>
-  reflect(topic: string, digest: string, signal?: AbortSignal): Promise<string[]>
+  reflect(
+    topic: string,
+    digest: string,
+    signal?: AbortSignal,
+    options?: ResearchReflectOptions,
+  ): Promise<ResearchReflection>
   synthesize(
     topic: string,
     digest: string,
@@ -30,6 +50,8 @@ const planSchema = z.object({
 
 const reflectSchema = z.object({
   moreQueries: z.array(z.string()).default([]),
+  question: z.string().nullable().optional(),
+  options: z.array(z.string()).nullable().optional(),
 })
 
 const synthesisSchema = z.object({
@@ -87,17 +109,43 @@ export class OpenAiResearchReasoner implements ResearchReasoner {
     return uniqueQueries(planSchema.parse(raw).queries, 5)
   }
 
-  async reflect(topic: string, digest: string, signal?: AbortSignal): Promise<string[]> {
+  async reflect(
+    topic: string,
+    digest: string,
+    signal?: AbortSignal,
+    options?: ResearchReflectOptions,
+  ): Promise<ResearchReflection> {
+    const allowQuestion = options?.allowQuestion !== false
     const raw = await this.completeJson(
       'You are reviewing whether web research coverage is sufficient for a topic. ' +
-        'Identify up to 2 important missing or follow-up queries that would close real gaps. ' +
-        'If the findings already cover the topic well, return no queries. ' +
-        'Do not repeat queries already asked. Return only JSON of the shape {"moreQueries": ["..."]}.',
-      `Topic: ${topic}\n\nFindings so far:\n${digest}`,
+        'You may do one or more of the following: ' +
+        '(1) request up to 2 missing or follow-up queries that would close real gaps; ' +
+        '(2) ask the user ONE short decision question when there is a genuine fork that needs their input ' +
+        'such as unclear scope, conflicting goals, or which alternative to investigate next. Include 2 to 4 ' +
+        'short options when useful. Do not ask for trivial confirmation and do not ask about things the research ' +
+        'can answer itself. ' +
+        (allowQuestion
+          ? 'Return "question" as one concise sentence and "options" as short choices, or return "question": "" when no input is needed. '
+          : 'Do not ask the user a question this time: return "question": "". ') +
+        'Do not repeat queries already asked. ' +
+        'Return only JSON of the shape {"moreQueries": ["..."], "question": "", "options": []}.',
+      `Topic: ${topic}\n\nFindings so far:\n${digest}` +
+        (options?.context ? `\n\nUser decision/context:\n${options.context}` : ''),
       700,
       signal,
     )
-    return uniqueQueries(reflectSchema.parse(raw).moreQueries, 2)
+    const parsed = reflectSchema.parse(raw)
+    const moreQueries = uniqueQueries(parsed.moreQueries, 2)
+    const questionText = parsed.question?.trim()
+    if (!allowQuestion || !questionText) return { moreQueries }
+    const choices = uniqueQueries(parsed.options ?? [], 4).map((choice) => choice.slice(0, 80))
+    return {
+      moreQueries,
+      question: {
+        text: questionText.slice(0, 240),
+        options: choices,
+      },
+    }
   }
 
   async synthesize(

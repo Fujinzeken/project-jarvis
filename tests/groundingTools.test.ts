@@ -228,6 +228,12 @@ describe('GroundingTools', () => {
         stage: 'cancelled',
         detail: 'Research cancelled.',
       }),
+      answer: vi.fn().mockReturnValue({
+        ...job,
+        status: 'running',
+        stage: 'reflecting',
+        detail: 'Applying your decision',
+      }),
     }
     const tools = new GroundingTools({ research })
 
@@ -260,6 +266,53 @@ describe('GroundingTools', () => {
     const cancelled = JSON.parse(await tools.run('cancel_research_job', { jobId: 'job-1' }))
     expect(research.cancel).toHaveBeenCalledWith('job-1')
     expect(cancelled).toMatchObject({ cancelled: true, job: { status: 'cancelled' } })
+  })
+
+  it('relays a waiting research question and resumes with the user answer', async () => {
+    const waiting = {
+      id: 'job-1',
+      topic: 'hitl topic',
+      status: 'awaiting_input' as const,
+      stage: 'awaiting_input' as const,
+      detail: 'Waiting for your answer',
+      queries: ['q1'],
+      queriesDone: 1,
+      pagesRead: 1,
+      sourcesFound: 2,
+      startedAt: 1,
+      updatedAt: 1,
+      question: 'Broaden to include Y?',
+      options: ['Broaden', 'Keep scope'],
+    }
+    const research = {
+      start: vi.fn(),
+      get: vi.fn().mockReturnValue(waiting),
+      cancel: vi.fn(),
+      answer: vi.fn().mockReturnValue({
+        ...waiting,
+        status: 'running',
+        stage: 'reflecting',
+        detail: 'Applying your decision',
+        question: undefined,
+        options: undefined,
+      }),
+    }
+    const tools = new GroundingTools({ research })
+
+    const status = JSON.parse(await tools.run('get_research_status', {}))
+    expect(status.note).toContain('waiting for the user')
+    expect(status.job).toMatchObject({
+      status: 'awaiting_input',
+      question: 'Broaden to include Y?',
+      options: ['Broaden', 'Keep scope'],
+    })
+
+    const answered = JSON.parse(await tools.run('answer_research_job', { answer: 'Broaden' }))
+    expect(research.answer).toHaveBeenCalledWith(undefined, 'Broaden')
+    expect(answered).toMatchObject({
+      answered: true,
+      job: { status: 'running', stage: 'reflecting' },
+    })
   })
 
   it('converts a dependency failure into a tool error instead of throwing', async () => {

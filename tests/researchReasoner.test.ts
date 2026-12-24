@@ -45,9 +45,9 @@ describe('OpenAiResearchReasoner', () => {
       )
     const reasoner = new OpenAiResearchReasoner(() => 'sk-test-key', fetchImpl)
 
-    await expect(reasoner.reflect('Lagos weather', '[1] AccuWeather')).resolves.toEqual([
-      'Lagos weather tomorrow',
-    ])
+    await expect(reasoner.reflect('Lagos weather', '[1] AccuWeather')).resolves.toEqual({
+      moreQueries: ['Lagos weather tomorrow'],
+    })
 
     const synthesis = await reasoner.synthesize('Lagos weather', 'Findings [1]', SOURCES)
     expect(synthesis).toEqual({ report: 'Lagos will be warm [1].', summary: 'Lagos is warm today.' })
@@ -57,6 +57,42 @@ describe('OpenAiResearchReasoner', () => {
     expect(prompt).toContain('[1] AccuWeather Lagos')
     expect(prompt).toContain(SOURCES[0].url)
     expect(body.messages[0].content).toContain('ONLY the supplied findings')
+  })
+
+  it('can raise one HITL question with options and suppresses questions on resume', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        completion(
+          JSON.stringify({
+            moreQueries: [],
+            question: 'Evidence is thin on X. Broaden to include Y?',
+            options: ['Broaden to include Y', 'Keep current scope', 'Broaden to include Y'],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        completion('{"moreQueries":["Y evidence"],"question":"Should I ask again?"}'),
+      )
+    const reasoner = new OpenAiResearchReasoner(() => 'sk-test-key', fetchImpl)
+
+    await expect(reasoner.reflect('topic', 'digest')).resolves.toEqual({
+      moreQueries: [],
+      question: {
+        text: 'Evidence is thin on X. Broaden to include Y?',
+        options: ['Broaden to include Y', 'Keep current scope'],
+      },
+    })
+
+    const resumed = await reasoner.reflect('topic', 'digest', undefined, {
+      context: 'Broaden to include Y',
+      allowQuestion: false,
+    })
+    expect(resumed).toEqual({ moreQueries: ['Y evidence'] })
+
+    const body = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))
+    expect(String(body.messages[1].content)).toContain('Broaden to include Y')
+    expect(String(body.messages[0].content)).toContain('Do not ask the user a question')
   })
 
   it('rejects malformed JSON and missing keys instead of inventing a plan', async () => {

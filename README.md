@@ -230,6 +230,8 @@ For deep, multi-source or comparative questions, Jarvis starts a background rese
 
 Progress is shown in the UI notice area. When the job finishes while Jarvis is idle it speaks the summary; if you are in the middle of another request it leaves a “Research finished” notice instead of interrupting. You can ask for status or cancel by voice. Budgets are bounded (5 minutes, 5 queries/6 pages standard, 8/10 deep, 2 pages per domain).
 
+**Human-in-the-loop checkpoint:** after the first search and reading round, the gap-review step can pause the job (`awaiting_input`) and ask one short question with 2–4 options when there is a genuine fork — for example unclear scope or which alternative to investigate. Jarvis speaks the question (or leaves a notice if busy); your spoken reply is passed back with `answer_research_job`, and the job resumes with that decision included in its reasoning and report context. “Cancel the research” stops it instead. Waiting time does not count against the job’s time budget.
+
 ### Launch or focus apps
 
 Jarvis indexes installed Start Menu shortcuts and lists visible windows:

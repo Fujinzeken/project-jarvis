@@ -465,6 +465,18 @@ if (app.requestSingleInstanceLock()) {
     trace: agentTrace,
     onUpdate: (progress) => {
       mainWindow?.webContents.send(IPC.researchUpdate, progress)
+      if (progress.status === 'awaiting_input' && progress.question) {
+        const options = progress.options?.length
+          ? ` Options: ${progress.options.join(', ')}.`
+          : ''
+        agentSession.recordAssistant(
+          `Research on ${progress.topic} is waiting for your answer: ${progress.question}${options}`,
+        )
+      } else if (progress.status === 'completed' && progress.summary) {
+        agentSession.recordAssistant(
+          `Research completed on ${progress.topic}: ${progress.summary}`,
+        )
+      }
     },
   })
   const openCode = new OpenCodeService(

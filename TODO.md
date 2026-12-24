@@ -114,6 +114,7 @@ These are extensions beyond the original MVP milestones.
   - [x] Long-running background research loop: multi-query planning, page reading, gap reflection, cited synthesis
   - [x] Save the cited report to a markdown file under `userData/research/` and summarize it into long-term memory
   - [x] Visible progress updates, cancellation tool, and spoken completion announcement when idle
+  - [x] Human-in-the-loop checkpoint: pause at a genuine fork, ask one question with options, resume from the spoken answer
   - [~] Show source titles and links (included in saved report and status; not yet in the voice reply)
   - [ ] Copy the research summary to the clipboard
   - [ ] Hand the summary to any configured message provider as a draft (Telegram first, not Telegram-only)

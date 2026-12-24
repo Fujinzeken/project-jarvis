@@ -660,6 +660,27 @@ describe('background research job updates', () => {
     expect(store.getState().researchJob).toMatchObject({ status: 'running' })
   })
 
+  it('speaks a research question with options when waiting for human input', async () => {
+    const { store, speak } = harness()
+
+    store.getState().handleResearchUpdate({
+      ...baseJob,
+      status: 'awaiting_input',
+      stage: 'awaiting_input',
+      detail: 'Waiting for your answer',
+      question: 'Evidence is thin on X. Broaden to include Y?',
+      options: ['Broaden', 'Keep scope'],
+    })
+
+    await vi.waitFor(() =>
+      expect(speak).toHaveBeenCalledWith(
+        'Evidence is thin on X. Broaden to include Y? Options: Broaden or Keep scope.',
+      ),
+    )
+    expect(store.getState().response).toContain('Broaden to include Y?')
+    expect(store.getState().researchJob?.status).toBe('awaiting_input')
+  })
+
   it('speaks the summary when a job finishes while idle', async () => {
     const { store, speak } = harness()
 

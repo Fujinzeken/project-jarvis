@@ -64,6 +64,7 @@ export interface GroundingResearchJobs {
   start(topic: string, options?: { maxQueries?: number; maxPages?: number }): ResearchJobProgress
   get(jobId?: string): ResearchJobProgress | null
   cancel(jobId?: string): ResearchJobProgress | null
+  answer(jobId: string | undefined, answer: string): ResearchJobProgress | null
 }
 
 export interface GroundingDeps {
@@ -291,6 +292,29 @@ export class GroundingTools {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'answer_research_job',
+        description:
+          'Answer a research job that is waiting for the user input (status awaiting_input) and resume it. Use the user\'s reply in their own words. If the user says cancel or stop, call cancel_research_job instead.',
+        parameters: {
+          type: 'object',
+          properties: {
+            answer: {
+              type: 'string',
+              description: 'The user\'s answer to the research question, in their own words.',
+            },
+            jobId: {
+              type: 'string',
+              description: 'Optional research job id. Defaults to the latest job awaiting input.',
+            },
+          },
+          required: ['answer'],
+          additionalProperties: false,
+        },
+      },
+    },
   ]
 
   constructor(private readonly deps: GroundingDeps = {}) {}
@@ -318,6 +342,7 @@ export class GroundingTools {
         case 'start_research_job':
         case 'get_research_status':
         case 'cancel_research_job':
+        case 'answer_research_job':
           return Boolean(this.deps.research)
         default:
           return false
@@ -352,6 +377,8 @@ export class GroundingTools {
           return await this.getResearchStatus(input)
         case 'cancel_research_job':
           return await this.cancelResearchJob(input)
+        case 'answer_research_job':
+          return await this.answerResearchJob(input)
         default:
           return result({ error: `Unknown tool: ${name}` })
       }
@@ -531,6 +558,9 @@ export class GroundingTools {
       reportPath: job.reportPath,
       error: job.error,
       sources: job.sources?.slice(0, MAX_RESEARCH_SOURCES),
+      question: job.question,
+      options: job.options,
+      decisions: job.decisions,
     }
   }
 
@@ -559,6 +589,12 @@ export class GroundingTools {
         note: jobId ? `No research job with id ${jobId} was found.` : 'No research jobs have been started.',
       })
     }
+    if (job.status === 'awaiting_input') {
+      return result({
+        job: this.researchSnapshot(job),
+        note: 'The research job is waiting for the user\'s answer. Relay the question and options, then call answer_research_job with their reply, or cancel_research_job if they want to stop.',
+      })
+    }
     return result({ job: this.researchSnapshot(job) })
   }
 
@@ -570,5 +606,24 @@ export class GroundingTools {
       return result({ job: null, note: 'There is no research job to cancel.' })
     }
     return result({ job: this.researchSnapshot(job), cancelled: job.status === 'cancelled' })
+  }
+
+  private async answerResearchJob(input: unknown): Promise<string> {
+    if (!this.deps.research) return result({ error: 'Long-running research is unavailable.' })
+    const answer = parseText(input, 'answer')
+    if (!answer) return result({ error: 'An answer is required to resume the research job.' })
+    const jobId = parseText(input, 'jobId') ?? undefined
+    const job = this.deps.research.answer(jobId, answer)
+    if (!job) {
+      return result({
+        answered: false,
+        note: 'No research job is currently waiting for an answer. Check get_research_status first.',
+      })
+    }
+    return result({
+      answered: true,
+      job: this.researchSnapshot(job),
+      note: 'The research job is resuming with the user\'s decision. Tell the user it is continuing in the background.',
+    })
   }
 }

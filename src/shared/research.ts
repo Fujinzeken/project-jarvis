@@ -1,10 +1,16 @@
-export type ResearchJobStatus = 'running' | 'completed' | 'failed' | 'cancelled'
+export type ResearchJobStatus =
+  | 'running'
+  | 'awaiting_input'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
 
 export type ResearchStage =
   | 'planning'
   | 'searching'
   | 'reading'
   | 'reflecting'
+  | 'awaiting_input'
   | 'synthesizing'
   | 'done'
   | 'failed'
@@ -13,6 +19,11 @@ export type ResearchStage =
 export interface ResearchSource {
   title: string
   url: string
+}
+
+export interface ResearchDecision {
+  question: string
+  answer: string
 }
 
 export interface ResearchJobProgress {
@@ -31,4 +42,7 @@ export interface ResearchJobProgress {
   reportPath?: string
   error?: string
   sources?: ResearchSource[]
+  question?: string
+  options?: string[]
+  decisions?: ResearchDecision[]
 }
