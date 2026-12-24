@@ -16,8 +16,9 @@ function Write-Result {
 }
 
 function Get-OpenCodeWindow {
-    $process = Get-Process OpenCode -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 } |
+    $process = Get-Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessName -match '^opencode' -and $_.MainWindowHandle -ne 0 } |
+        Sort-Object { if ($_.ProcessName -match 'desktop|electron') { 0 } else { 1 } } |
         Select-Object -First 1
     if ($null -eq $process) { throw 'OpenCode is not running.' }
     return $process
@@ -118,20 +119,36 @@ function Get-Composer {
 
 function Get-ActiveSessionElement {
     param($Window)
-    return Get-VisibleElements -Window $Window |
-        Where-Object {
-            try {
-                $_.Current.ClassName -like '*session-title-rename*' -and
-                -not [string]::IsNullOrWhiteSpace($_.Current.Name)
+    $visible = Get-VisibleElements -Window $Window
+    foreach ($element in $visible) {
+        try {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::TabItem) { continue }
+            if ([string]::IsNullOrWhiteSpace($element.Current.Name)) { continue }
+            $patterns = @($element.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }) -join ','
+            if ($patterns -notmatch 'SelectionItemPattern') { continue }
+            $pattern = $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+            if ($pattern.Current.IsSelected) { return $element }
+        }
+        catch {
+        }
+    }
+    foreach ($element in $visible) {
+        try {
+            if ($element.Current.ClassName -like '*session-title-rename*' -and
+                -not [string]::IsNullOrWhiteSpace($element.Current.Name)) {
+                return $element
             }
-            catch { $false }
-        } |
-        Select-Object -First 1
+        }
+        catch {
+        }
+    }
+    return $null
 }
 
 function Get-ActiveProjectName {
     param($Window, $SessionElement)
     if ($null -eq $SessionElement) { return '' }
+    if ($SessionElement.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) { return '' }
     $titleRect = $SessionElement.Current.BoundingRectangle
     $buttons = Get-VisibleElements -Window $Window | Where-Object {
         try {
@@ -205,8 +222,9 @@ function Get-SessionRows {
     param($Window)
     return @(Get-VisibleElements -Window $Window | Where-Object {
         try {
-            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and
-            $_.Current.ClassName -like '*command-palette-row*'
+            if ($_.Current.ControlType -ne [System.Windows.Automation.ControlType]::ListItem) { return $false }
+            if ([string]::IsNullOrWhiteSpace($_.Current.Name)) { return $false }
+            return $true
         }
         catch { $false }
     })
@@ -216,10 +234,15 @@ function Get-VisibleTabs {
     param($Window)
     return @(Get-VisibleElements -Window $Window | Where-Object {
         try {
-            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and
-            $_.Current.ClassName -like '*flex h-full*' -and
-            $_.Current.Name -notmatch 'Close tab' -and
-            -not [string]::IsNullOrWhiteSpace($_.Current.Name)
+            if ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem) {
+                return -not [string]::IsNullOrWhiteSpace($_.Current.Name)
+            }
+            return (
+                $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Hyperlink -and
+                $_.Current.ClassName -like '*flex h-full*' -and
+                $_.Current.Name -notmatch 'Close tab' -and
+                -not [string]::IsNullOrWhiteSpace($_.Current.Name)
+            )
         }
         catch { $false }
     })
