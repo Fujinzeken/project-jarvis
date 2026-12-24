@@ -1032,17 +1032,6 @@ export class ActionService {
       }
     }
 
-    if (
-      action.type === 'send_message' ||
-      action.type === 'send_agent_prompt' ||
-      action.type === 'select_agent_option'
-    ) {
-      return {
-        kind: 'unsupported',
-        message: 'That action needs an explicit command with the recipient and content.',
-      }
-    }
-
     return { kind: 'action', proposal }
   }
 

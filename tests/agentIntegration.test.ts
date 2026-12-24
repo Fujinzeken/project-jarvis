@@ -137,6 +137,54 @@ describe('agent integration', () => {
     })
   })
 
+  it('sends an explicit prompt through the OpenCode bridge', async () => {
+    const sendPrompt = vi.fn().mockResolvedValue(undefined)
+    const actions = new ActionService(
+      desktop(),
+      () => null,
+      () => [],
+      fetch,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        sendPrompt,
+        readLatestResponse: vi.fn().mockResolvedValue('ok'),
+        getStatus: vi.fn().mockResolvedValue({
+          project: '',
+          session: 'Markdown document review',
+          draft: 'dirty draft',
+          working: false,
+        }),
+      },
+    )
+    const runtime = new AgentRuntime({
+      model: scriptedModel([
+        toolCall('send_agent_prompt', {
+          prompt: 'Begin the long-running research',
+          clear_draft: false,
+        }),
+        { content: 'Sent the prompt to OpenCode.', toolCalls: [] },
+      ]),
+      registry: createDefaultToolRegistry(),
+      grounding: new GroundingTools(),
+      actions,
+      session: new AgentSession(),
+      getProjects: () => [],
+    })
+
+    const turn = await runtime.respond('Tell DeepSeek that: begin the research')
+
+    expect(sendPrompt).toHaveBeenCalledWith('Begin the long-running research')
+    expect(turn).toMatchObject({
+      kind: 'text',
+      response: 'Sent the prompt to OpenCode.',
+      steps: [{ action: { type: 'send_agent_prompt' }, result: { ok: true } }],
+    })
+  })
+
   it('continues a pending request after the model asks for the missing body', async () => {
     const session = new AgentSession()
     const send = vi.fn().mockResolvedValue({ recipient: 'Mi Princesa' })
