@@ -37,6 +37,28 @@ describe('encrypted credential storage', () => {
     await expect(reloaded.load()).resolves.toBe(TEST_KEY)
   })
 
+  it('stores a separate Tavily key alongside the OpenAI key without plaintext', async () => {
+    const store = new CredentialStore(credentialPath, fakeSecureStorage)
+    await store.load()
+    await store.save(TEST_KEY)
+    await store.saveTavilyKey('tvly-test-key-long-enough')
+
+    const raw = await readFile(credentialPath, 'utf8')
+    expect(raw).not.toContain(TEST_KEY)
+    expect(raw).not.toContain('tvly-test-key-long-enough')
+
+    const reloaded = new CredentialStore(credentialPath, fakeSecureStorage)
+    await reloaded.load()
+    expect(reloaded.getTavilyKey()).toBe('tvly-test-key-long-enough')
+    expect(reloaded.getTavilyStatus().configured).toBe(true)
+
+    await reloaded.clear()
+    expect(reloaded.getTavilyKey()).toBe('tvly-test-key-long-enough')
+    await reloaded.clearTavilyKey()
+    expect(reloaded.getTavilyKey()).toBeNull()
+    await expect(readFile(credentialPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('removes the credential and reports fallback state', async () => {
     const store = new CredentialStore(credentialPath, fakeSecureStorage)
     await store.load()

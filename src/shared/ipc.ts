@@ -5,6 +5,8 @@ export const IPC = {
   updateSettings: 'settings:update',
   setApiKey: 'credentials:set-api-key',
   clearApiKey: 'credentials:clear-api-key',
+  setTavilyKey: 'credentials:set-tavily-key',
+  clearTavilyKey: 'credentials:clear-tavily-key',
   speakText: 'tts:speak',
   controlSpeech: 'tts:control',
   executeAction: 'actions:execute',

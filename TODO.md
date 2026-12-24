@@ -98,7 +98,8 @@ Legend:
 - [x] Swappable search-provider interface
 - [x] General `ToolRegistry` with structured LLM tool calls and a bounded multi-step loop
 - [x] First-run onboarding for workspace roots and speech/provider setup
-- [ ] Additional search providers (Brave, Tavily, Exa, SearXNG)
+- [x] Tavily web search provider (DPAPI-encrypted key in Settings) with keyless DuckDuckGo HTML fallback
+- [ ] Additional search providers (Brave, Exa, SearXNG)
 - [ ] Browser result navigation and page-reading tools beyond search summaries
 - [ ] First-run OS permission checks and repair guidance
 - [ ] Local CLI/server API adapters for OpenCode and Claude Code

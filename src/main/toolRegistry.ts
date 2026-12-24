@@ -97,7 +97,8 @@ export class ToolRegistry {
       'open_url',
       {
         name: 'open_url',
-        description: 'Open a validated HTTP(S) URL in the default browser.',
+        description:
+          'Open a known HTTP(S) URL in the default browser. Do not use this to search or to look information up; use research_web for that.',
         parameters: objectParameters({
           url: { type: 'string', description: 'Absolute HTTP or HTTPS URL.' },
         }),
@@ -133,13 +134,14 @@ export class ToolRegistry {
         'Open a terminal at a project directory without running a command.',
       ),
     ],
-    ['open_app', appTool('open_app', 'Launch an installed application by name.')],
+    ['open_app', appTool('open_app', 'Launch an installed application by name, such as Chrome, Edge, Notepad or VS Code. "browser" is not an app name.')],
     ['focus_app', appTool('focus_app', 'Focus an already running application window.')],
     [
       'research_web',
       {
         name: 'research_web',
-        description: 'Search the web and return a concise spoken summary.',
+        description:
+          'Search the web, read the results and return a concise spoken answer. Use this for any web lookup: weather, news, prices, definitions, current facts, comparisons, or "check/look up/research X". Prefer this over open_url when the user wants information rather than just a page opened.',
         parameters: objectParameters({
           query: { type: 'string', description: 'Search query.' },
         }),

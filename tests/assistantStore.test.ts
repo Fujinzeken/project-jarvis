@@ -41,6 +41,12 @@ const BOOTSTRAP: Bootstrap = {
     model: 'gpt-transcribe',
     message: 'Optional. Without a key, Jarvis uses Windows speech.',
   },
+  tavilyKey: {
+    configured: false,
+    secureStorageAvailable: true,
+    model: 'Tavily Search',
+    message: 'Optional. Without a key, web research uses DuckDuckGo.',
+  },
 }
 const CLOUD_PROVIDER = {
   id: 'openai',
@@ -92,6 +98,12 @@ function harness() {
     apiKey: BOOTSTRAP.apiKey,
     provider: BOOTSTRAP.provider,
   })
+  const setTavilyKey = vi
+    .fn<CredentialsService['setTavilyKey']>()
+    .mockResolvedValue({ ok: true, tavilyKey: { ...BOOTSTRAP.tavilyKey, configured: true } })
+  const clearTavilyKey = vi
+    .fn<CredentialsService['clearTavilyKey']>()
+    .mockResolvedValue({ ok: true, tavilyKey: BOOTSTRAP.tavilyKey })
   const execute = vi.fn<ActionService['execute']>().mockResolvedValue({
     ok: true,
     message: 'Opened example.com in your browser.',
@@ -123,7 +135,7 @@ function harness() {
       update: updateSettings,
       chooseDirectory: vi.fn().mockResolvedValue(null),
     },
-    credentials: { setApiKey, clearApiKey },
+    credentials: { setApiKey, clearApiKey, setTavilyKey, clearTavilyKey },
     actions: { execute, confirm, cancelConfirmation },
     agent: { respond: agent },
     createRequestId: () => REQUEST_ID,

@@ -29,6 +29,7 @@ import {
   type SpeechControlAction,
   type SpeechPlaybackResult,
   type SettingsUpdateResult,
+  type TavilyKeyUpdateResult,
   type TranscriptionErrorCode,
   type TranscriptionResult,
 } from '../shared/contracts'
@@ -47,6 +48,7 @@ import { GroundingTools } from './groundingTools'
 import { HoldShortcutManager } from './holdShortcut'
 import { MemoryStore } from './memoryStore'
 import { OpenCodeService } from './openCodeService'
+import { createSearchProvider } from './searchProvider'
 import { createDefaultToolRegistry } from './toolRegistry'
 import { WorkspaceProjectResolver } from './projectResolver'
 import { WebResearchService } from './researchService'
@@ -226,6 +228,12 @@ function registerIpc(
     provider: sttProvider.getStatus(),
   })
 
+  const tavilyFailure = (message: string): TavilyKeyUpdateResult => ({
+    ok: false,
+    message,
+    tavilyKey: credentials.getTavilyStatus(),
+  })
+
   ipcMain.handle(IPC.bootstrap, (event) => {
     assertTrustedSender(event)
     return {
@@ -233,6 +241,7 @@ function registerIpc(
       provider: sttProvider.getStatus(),
       hotkey: hotkeys.getStatus(),
       apiKey: credentials.getStatus(),
+      tavilyKey: credentials.getTavilyStatus(),
     }
   })
 
@@ -258,6 +267,34 @@ function registerIpc(
       return { ok: true, apiKey: credentials.getStatus(), provider: sttProvider.getStatus() }
     } catch {
       return apiKeyFailure('The API key could not be removed. Close Jarvis and try again.')
+    }
+  })
+
+  ipcMain.handle(
+    IPC.setTavilyKey,
+    async (event, input: unknown): Promise<TavilyKeyUpdateResult> => {
+      assertTrustedSender(event)
+      const parsed = apiKeySchema.safeParse(input)
+      if (!parsed.success) return tavilyFailure('Enter a valid Tavily API key.')
+
+      try {
+        await credentials.saveTavilyKey(parsed.data)
+        return { ok: true, tavilyKey: credentials.getTavilyStatus() }
+      } catch {
+        return tavilyFailure(
+          'The Tavily key could not be saved securely. Check Windows credential storage.',
+        )
+      }
+    },
+  )
+
+  ipcMain.handle(IPC.clearTavilyKey, async (event): Promise<TavilyKeyUpdateResult> => {
+    assertTrustedSender(event)
+    try {
+      await credentials.clearTavilyKey()
+      return { ok: true, tavilyKey: credentials.getTavilyStatus() }
+    } catch {
+      return tavilyFailure('The Tavily key could not be removed. Close Jarvis and try again.')
     }
   })
 
@@ -412,7 +449,10 @@ if (app.requestSingleInstanceLock()) {
   const apps = new WindowsAppService()
   const textHandoff = new WindowsTextHandoffService()
   const telegram = new TelegramMessageService()
-  const researcher = new WebResearchService(() => credentials.getApiKey())
+  const researcher = new WebResearchService(
+    () => credentials.getApiKey(),
+    createSearchProvider(() => credentials.getTavilyKey()),
+  )
   const conversation = new ConversationService(() => credentials.getApiKey())
   const agentSession = new AgentSession()
   const memory = new MemoryStore(join(app.getPath('userData'), 'memory.json'))

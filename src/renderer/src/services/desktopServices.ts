@@ -22,6 +22,8 @@ export const desktopSettings: SettingsService = {
 export const desktopCredentials: CredentialsService = {
   setApiKey: (apiKey: string) => window.jarvis.setApiKey(apiKey),
   clearApiKey: () => window.jarvis.clearApiKey(),
+  setTavilyKey: (apiKey: string) => window.jarvis.setTavilyKey(apiKey),
+  clearTavilyKey: () => window.jarvis.clearTavilyKey(),
 }
 
 export const desktopActions: ActionService = {

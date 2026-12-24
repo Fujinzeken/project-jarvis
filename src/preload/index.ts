@@ -16,6 +16,8 @@ const api: JarvisApi = {
   updateSettings: (patch: SettingsPatch) => ipcRenderer.invoke(IPC.updateSettings, patch),
   setApiKey: (apiKey: string) => ipcRenderer.invoke(IPC.setApiKey, apiKey),
   clearApiKey: () => ipcRenderer.invoke(IPC.clearApiKey),
+  setTavilyKey: (apiKey: string) => ipcRenderer.invoke(IPC.setTavilyKey, apiKey),
+  clearTavilyKey: () => ipcRenderer.invoke(IPC.clearTavilyKey),
   speakText: (requestId: string, text: string) => ipcRenderer.invoke(IPC.speakText, { requestId, text }),
   controlSpeech: (requestId, action) =>
     ipcRenderer.invoke(IPC.controlSpeech, { requestId, action }),

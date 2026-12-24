@@ -207,9 +207,15 @@ Ask:
 
 - “Search ninja on Google and read its meaning.”
 - “Look up the history of ninjas and explain it.”
+- “Check today’s weather forecast for Lagos, Nigeria.”
 - “Google quantum computing.”
 
-Jarvis opens the Google search visibly in the default browser, then uses Playwright with the installed Chrome/Edge installation to search and extract structured results. Playwright is installed without downloading its own browser. `gpt-6-luna` summarizes the extracted result text when the API key is configured. The search provider is behind a swappable interface, so Brave/Tavily/Exa or other providers can be added without rewriting the research tool. Page content is treated as untrusted data and cannot issue desktop actions. If extraction or summarization is unavailable, Jarvis says so rather than inventing an answer.
+Jarvis opens the Google search visibly in the default browser, then runs a search provider behind a swappable interface:
+
+- **Tavily** is used when a Tavily API key is saved in **Settings → Tavily web search API key** (encrypted with Windows DPAPI). It returns clean ranked results, snippets and a synthesized answer.
+- **DuckDuckGo HTML** is the keyless fallback. It needs no browser or API key and was verified against live Lagos weather results.
+
+`gpt-6-luna` summarizes the provider results when the OpenAI key is configured. Page content is treated as untrusted data and cannot issue desktop actions. If search or summarization is unavailable, Jarvis says so rather than inventing an answer.
 
 ### Launch or focus apps
 
@@ -244,7 +250,7 @@ Electron's normal `globalShortcut` API cannot detect modifier-only key releases.
 - Chromium records the microphone. The renderer decodes and resamples the result to mono 16 kHz PCM WAV in memory.
 - In local mode, WAV bytes go through stdin to a short-lived PowerShell process using a memory stream. **No audio file is created.**
 - **Text-to-speech:** Windows `System.Speech.Synthesis.SpeechSynthesizer` plays through the default audio device using the installed system voice. The app does not use a browser speech engine, remote voice, or TTS credential. Use **Settings → Test system voice** to verify output.
-- Settings persist only the speech-output preference. A configured API key is stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it. Long-term memory facts and recent turn episodes are stored locally at `%APPDATA%\project-jarvis\memory.json`; delete that file to reset memory.
+- Settings persist only the speech-output preference. Configured OpenAI and Tavily API keys are stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it. Long-term memory facts and recent turn episodes are stored locally at `%APPDATA%\project-jarvis\memory.json`; delete that file to reset memory.
 
 Windows recognition quality depends on the microphone, language pack, voice, and technical vocabulary. OpenAI is available because the default system engine can be materially less accurate, especially for names and code terms.
 

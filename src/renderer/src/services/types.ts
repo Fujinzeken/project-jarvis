@@ -8,6 +8,7 @@ import type {
   Bootstrap,
   SettingsPatch,
   SettingsUpdateResult,
+  TavilyKeyUpdateResult,
   TranscriptionRequest,
   TranscriptionResult,
 } from '../../../shared/contracts'
@@ -64,6 +65,8 @@ export interface SettingsService {
 export interface CredentialsService {
   setApiKey(apiKey: string): Promise<ApiKeyUpdateResult>
   clearApiKey(): Promise<ApiKeyUpdateResult>
+  setTavilyKey(apiKey: string): Promise<TavilyKeyUpdateResult>
+  clearTavilyKey(): Promise<TavilyKeyUpdateResult>
 }
 
 export interface ActionService {

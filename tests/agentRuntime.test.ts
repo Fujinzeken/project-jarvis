@@ -203,6 +203,21 @@ describe('AgentRuntime', () => {
     })
   })
 
+  it('routes web lookups to research_web instead of opening a search page', async () => {
+    const model = scriptedModel([text('It is warm in Lagos today.')])
+
+    await runtime({ model }).respond('check the weather forecast for Lagos today')
+
+    const system = String(model.calls[0].messages[0].content)
+    expect(system).toContain('call research_web directly')
+    expect(system).toContain('open_url cannot read')
+    const tools = model.calls[0].tools
+    const research = tools.find((tool) => tool.function.name === 'research_web')
+    expect(research?.function.description).toContain('weather')
+    const openUrl = tools.find((tool) => tool.function.name === 'open_url')
+    expect(openUrl?.function.description).toContain('Do not use this to search')
+  })
+
   it('injects long-term memory and records each turn as an episode', async () => {
     const memory = {
       summary: vi.fn().mockReturnValue('- Mana Bolt analysis: Lower the mana cost or raise damage.'),

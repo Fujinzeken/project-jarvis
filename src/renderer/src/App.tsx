@@ -63,15 +63,20 @@ function SettingsPanel() {
   const hotkey = useAssistantStore((state) => state.hotkey)
   const apiKey = useAssistantStore((state) => state.apiKey)
   const apiKeySaving = useAssistantStore((state) => state.apiKeySaving)
+  const tavilyKey = useAssistantStore((state) => state.tavilyKey)
+  const tavilyKeySaving = useAssistantStore((state) => state.tavilyKeySaving)
   const saving = useAssistantStore((state) => state.settingsSaving)
   const error = useAssistantStore((state) => state.settingsError)
   const setOpen = useAssistantStore((state) => state.setSettingsOpen)
   const update = useAssistantStore((state) => state.updateSettings)
   const saveApiKey = useAssistantStore((state) => state.saveApiKey)
   const clearApiKey = useAssistantStore((state) => state.clearApiKey)
+  const saveTavilyKey = useAssistantStore((state) => state.saveTavilyKey)
+  const clearTavilyKey = useAssistantStore((state) => state.clearTavilyKey)
   const testVoice = useAssistantStore((state) => state.testVoice)
   const chooseDirectory = useAssistantStore((state) => state.chooseDirectory)
   const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [tavilyKeyDraft, setTavilyKeyDraft] = useState('')
   const [projectName, setProjectName] = useState('')
   const [projectPath, setProjectPath] = useState('')
   const [projectEditor, setProjectEditor] = useState<EditorId>('vscode')
@@ -79,6 +84,10 @@ function SettingsPanel() {
 
   const applyApiKey = async () => {
     if (await saveApiKey(apiKeyDraft.trim())) setApiKeyDraft('')
+  }
+
+  const applyTavilyKey = async () => {
+    if (await saveTavilyKey(tavilyKeyDraft.trim())) setTavilyKeyDraft('')
   }
 
   const browseProject = async () => {
@@ -286,6 +295,46 @@ function SettingsPanel() {
           )}
           <span className="field-help">
             {apiKey?.message ?? 'The key is encrypted with Windows DPAPI and is never shown again.'}
+          </span>
+        </div>
+
+        <div className="setting-block">
+          <label htmlFor="tavily-key">Tavily web search API key</label>
+          <p>Optional. Powers web research through Tavily (clean results and extracted content). Without a key, Jarvis falls back to DuckDuckGo.</p>
+          {tavilyKey?.configured ? (
+            <div className="api-key-active">
+              <span><span className="status-dot ready" /> Key saved securely</span>
+              <button
+                className="text-button"
+                disabled={tavilyKeySaving}
+                onClick={() => void clearTavilyKey()}
+              >
+                Remove key
+              </button>
+            </div>
+          ) : (
+            <div className="shortcut-editor">
+              <input
+                id="tavily-key"
+                type="password"
+                value={tavilyKeyDraft}
+                onChange={(event) => setTavilyKeyDraft(event.target.value)}
+                placeholder="tvly-."
+                autoComplete="off"
+                spellCheck={false}
+                disabled={!tavilyKey?.secureStorageAvailable || tavilyKeySaving}
+              />
+              <button
+                className="small-button"
+                disabled={!tavilyKey?.secureStorageAvailable || tavilyKeySaving || tavilyKeyDraft.trim().length < 20}
+                onClick={() => void applyTavilyKey()}
+              >
+                {tavilyKeySaving ? 'Saving…' : 'Save key'}
+              </button>
+            </div>
+          )}
+          <span className="field-help">
+            {tavilyKey?.message ?? 'The key is encrypted with Windows DPAPI and is never shown again.'}
           </span>
         </div>
 

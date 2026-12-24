@@ -203,6 +203,8 @@ export interface AssistantStoreState {
   hotkey: HotkeyStatus | null
   apiKey: ApiKeyStatus | null
   apiKeySaving: boolean
+  tavilyKey: ApiKeyStatus | null
+  tavilyKeySaving: boolean
   bootstrap: () => Promise<void>
   startListening: () => Promise<void>
   finishListening: () => Promise<void>
@@ -225,6 +227,8 @@ export interface AssistantStoreState {
   chooseDirectory: () => Promise<string | null>
   saveApiKey: (apiKey: string) => Promise<boolean>
   clearApiKey: () => Promise<boolean>
+  saveTavilyKey: (apiKey: string) => Promise<boolean>
+  clearTavilyKey: () => Promise<boolean>
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -449,6 +453,8 @@ export function createAssistantStore(services: AssistantServices) {
       hotkey: null,
       apiKey: null,
       apiKeySaving: false,
+      tavilyKey: null,
+      tavilyKeySaving: false,
 
       bootstrap: async () => {
         try {
@@ -458,6 +464,7 @@ export function createAssistantStore(services: AssistantServices) {
             provider: bootstrap.provider,
             hotkey: bootstrap.hotkey,
             apiKey: bootstrap.apiKey,
+            tavilyKey: bootstrap.tavilyKey ?? null,
             bootstrapped: true,
             settingsError: bootstrap.hotkey.registered ? null : bootstrap.hotkey.message,
           })
@@ -894,6 +901,44 @@ export function createAssistantStore(services: AssistantServices) {
           set({
             apiKeySaving: false,
             settingsError: errorMessage(error, 'The API key could not be removed.'),
+          })
+          return false
+        }
+      },
+
+      saveTavilyKey: async (apiKey) => {
+        set({ tavilyKeySaving: true, settingsError: null })
+        try {
+          const result = await services.credentials.setTavilyKey(apiKey)
+          if (!result.ok) {
+            set({ tavilyKeySaving: false, settingsError: result.message, tavilyKey: result.tavilyKey })
+            return false
+          }
+          set({ tavilyKeySaving: false, tavilyKey: result.tavilyKey, settingsError: null })
+          return true
+        } catch (error) {
+          set({
+            tavilyKeySaving: false,
+            settingsError: errorMessage(error, 'The Tavily key could not be saved securely.'),
+          })
+          return false
+        }
+      },
+
+      clearTavilyKey: async () => {
+        set({ tavilyKeySaving: true, settingsError: null })
+        try {
+          const result = await services.credentials.clearTavilyKey()
+          if (!result.ok) {
+            set({ tavilyKeySaving: false, settingsError: result.message, tavilyKey: result.tavilyKey })
+            return false
+          }
+          set({ tavilyKeySaving: false, tavilyKey: result.tavilyKey, settingsError: null })
+          return true
+        } catch (error) {
+          set({
+            tavilyKeySaving: false,
+            settingsError: errorMessage(error, 'The Tavily key could not be removed.'),
           })
           return false
         }

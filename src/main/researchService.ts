@@ -1,11 +1,7 @@
 import { shell } from 'electron'
 import { z } from 'zod'
 
-import {
-  BingPlaywrightProvider,
-  type SearchProvider,
-  type SearchResult,
-} from './searchProvider'
+import { createSearchProvider, type SearchProvider, type SearchResult } from './searchProvider'
 
 const chatResponseSchema = z.object({
   choices: z
@@ -35,7 +31,7 @@ function formatResults(query: string, results: SearchResult[], pageText: string)
 export class WebResearchService {
   constructor(
     private readonly getApiKey: () => string | null,
-    private readonly searchProvider: SearchProvider = new BingPlaywrightProvider(),
+    private readonly searchProvider: SearchProvider = createSearchProvider(),
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly openBrowser: (url: string) => Promise<void> = (url) =>
       shell.openExternal(url, { activate: true }),

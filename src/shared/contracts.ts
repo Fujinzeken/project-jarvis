@@ -69,6 +69,7 @@ export interface Bootstrap {
   provider: ProviderStatus
   hotkey: HotkeyStatus
   apiKey: ApiKeyStatus
+  tavilyKey: ApiKeyStatus
 }
 
 export type TranscriptionErrorCode =
@@ -95,6 +96,10 @@ export type ApiKeyUpdateResult =
   | { ok: true; apiKey: ApiKeyStatus; provider: ProviderStatus }
   | { ok: false; message: string; apiKey: ApiKeyStatus; provider: ProviderStatus }
 
+export type TavilyKeyUpdateResult =
+  | { ok: true; tavilyKey: ApiKeyStatus }
+  | { ok: false; message: string; tavilyKey: ApiKeyStatus }
+
 export type SpeechControlAction = 'pause' | 'resume' | 'stop'
 
 export type SpeechPlaybackResult =
@@ -112,6 +117,8 @@ export interface JarvisApi {
   updateSettings(patch: SettingsPatch): Promise<SettingsUpdateResult>
   setApiKey(apiKey: string): Promise<ApiKeyUpdateResult>
   clearApiKey(): Promise<ApiKeyUpdateResult>
+  setTavilyKey(apiKey: string): Promise<TavilyKeyUpdateResult>
+  clearTavilyKey(): Promise<TavilyKeyUpdateResult>
   speakText(requestId: string, text: string): Promise<SpeechPlaybackResult>
   controlSpeech(requestId: string, action: SpeechControlAction): Promise<boolean>
   executeAction(action: AssistantAction): Promise<ActionExecutionResult>
