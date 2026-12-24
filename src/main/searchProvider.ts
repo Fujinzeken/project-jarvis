@@ -87,7 +87,7 @@ export class TavilySearchProvider implements SearchProvider {
   }
 }
 
-function decodeEntities(value: string): string {
+export function decodeHtmlEntities(value: string): string {
   return value
     .replace(/&#x([0-9a-f]+);/gi, (_match, hex: string) =>
       String.fromCodePoint(Number.parseInt(hex, 16)),
@@ -102,13 +102,13 @@ function decodeEntities(value: string): string {
 }
 
 function stripTags(value: string): string {
-  return decodeEntities(value.replace(/<[^>]+>/g, ' '))
+  return decodeHtmlEntities(value.replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()
 }
 
 function resolveDuckDuckGoUrl(rawHref: string): string {
-  const href = decodeEntities(rawHref)
+  const href = decodeHtmlEntities(rawHref)
   if (/^https?:\/\//i.test(href)) return href
   const normalized = href.startsWith('//')
     ? `https:${href}`

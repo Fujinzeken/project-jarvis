@@ -48,6 +48,8 @@ import { GroundingTools } from './groundingTools'
 import { HoldShortcutManager } from './holdShortcut'
 import { MemoryStore } from './memoryStore'
 import { OpenCodeService } from './openCodeService'
+import { createReportSaver, ResearchJobManager } from './researchJobManager'
+import { OpenAiResearchReasoner } from './researchReasoner'
 import { createSearchProvider } from './searchProvider'
 import { createDefaultToolRegistry } from './toolRegistry'
 import { WorkspaceProjectResolver } from './projectResolver'
@@ -449,13 +451,22 @@ if (app.requestSingleInstanceLock()) {
   const apps = new WindowsAppService()
   const textHandoff = new WindowsTextHandoffService()
   const telegram = new TelegramMessageService()
-  const researcher = new WebResearchService(
-    () => credentials.getApiKey(),
-    createSearchProvider(() => credentials.getTavilyKey()),
-  )
+  const searchProvider = createSearchProvider(() => credentials.getTavilyKey())
+  const researcher = new WebResearchService(() => credentials.getApiKey(), searchProvider)
   const conversation = new ConversationService(() => credentials.getApiKey())
   const agentSession = new AgentSession()
   const memory = new MemoryStore(join(app.getPath('userData'), 'memory.json'))
+  const agentTrace = new JsonlTrace(join(app.getPath('userData'), 'logs', 'agent-trace.jsonl'))
+  const researchJobs = new ResearchJobManager({
+    searchProvider,
+    reasoner: new OpenAiResearchReasoner(() => credentials.getApiKey(), fetch),
+    saveReport: createReportSaver(join(app.getPath('userData'), 'research')),
+    memory,
+    trace: agentTrace,
+    onUpdate: (progress) => {
+      mainWindow?.webContents.send(IPC.researchUpdate, progress)
+    },
+  })
   const openCode = new OpenCodeService(
     () => credentials.getApiKey(),
     fetch,
@@ -500,12 +511,13 @@ if (app.requestSingleInstanceLock()) {
       sessions: openCode,
       history: telegram,
       memory,
+      research: researchJobs,
     }),
     actions,
     session: agentSession,
     memory,
     getProjects: () => settings.get().projects,
-    trace: new JsonlTrace(join(app.getPath('userData'), 'logs', 'agent-trace.jsonl')),
+    trace: agentTrace,
   })
   const hotkeys = new HoldShortcutManager(
     (phase) => {

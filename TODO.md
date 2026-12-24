@@ -109,12 +109,14 @@ Legend:
 
 These are extensions beyond the original MVP milestones.
 
-- [ ] **General research workflow** — research is not Telegram-specific
+- [~] **General research workflow** — research is not Telegram-specific
   - [x] Research a topic and speak the answer without sending anything
-  - [ ] Show source titles and links
+  - [x] Long-running background research loop: multi-query planning, page reading, gap reflection, cited synthesis
+  - [x] Save the cited report to a markdown file under `userData/research/` and summarize it into long-term memory
+  - [x] Visible progress updates, cancellation tool, and spoken completion announcement when idle
+  - [~] Show source titles and links (included in saved report and status; not yet in the voice reply)
   - [ ] Copy the research summary to the clipboard
   - [ ] Hand the summary to any configured message provider as a draft (Telegram first, not Telegram-only)
-  - [ ] Save the summary to a note or file
   - [ ] Show generated content for approval before sending or saving
 - [ ] Generic messaging adapter beyond Telegram
 - [x] Short-term task context

@@ -8,6 +8,7 @@ import type {
   TranscriptionRequest,
 } from '../shared/contracts'
 import { IPC } from '../shared/ipc'
+import type { ResearchJobProgress } from '../shared/research'
 
 const api: JarvisApi = {
   getBootstrap: () => ipcRenderer.invoke(IPC.bootstrap),
@@ -37,6 +38,12 @@ const api: JarvisApi = {
     const listener = (_event: IpcRendererEvent, status: HotkeyStatus) => callback(status)
     ipcRenderer.on(IPC.hotkeyStatus, listener)
     return () => ipcRenderer.removeListener(IPC.hotkeyStatus, listener)
+  },
+  onResearchUpdate: (callback) => {
+    const listener = (_event: IpcRendererEvent, progress: ResearchJobProgress) =>
+      callback(progress)
+    ipcRenderer.on(IPC.researchUpdate, listener)
+    return () => ipcRenderer.removeListener(IPC.researchUpdate, listener)
   },
 }
 

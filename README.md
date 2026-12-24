@@ -217,6 +217,19 @@ Jarvis opens the Google search visibly in the default browser, then runs a searc
 
 `gpt-6-luna` summarizes the provider results when the OpenAI key is configured. Page content is treated as untrusted data and cannot issue desktop actions. If search or summarization is unavailable, Jarvis says so rather than inventing an answer.
 
+### Long-running research
+
+For deep, multi-source or comparative questions, Jarvis starts a background research job instead of a single lookup:
+
+1. Plans 3–5 distinct search queries for the topic.
+2. Searches with Tavily (or the DuckDuckGo fallback), deduplicates sources and keeps snippets.
+3. Reads up to 6 pages (up to 10 in deep mode), at most 2 pages per domain, extracting readable text.
+4. Reflects on coverage gaps and runs up to 2 follow-up queries within the query budget.
+5. Synthesizes a markdown report with inline numeric citations plus a short spoken summary. If synthesis fails, it still saves an honest source-list report.
+6. Saves the cited report to `%APPDATA%\project-jarvis\research\research-<topic>-<timestamp>.md` and records the conclusion in long-term memory.
+
+Progress is shown in the UI notice area. When the job finishes while Jarvis is idle it speaks the summary; if you are in the middle of another request it leaves a “Research finished” notice instead of interrupting. You can ask for status or cancel by voice. Budgets are bounded (5 minutes, 5 queries/6 pages standard, 8/10 deep, 2 pages per domain).
+
 ### Launch or focus apps
 
 Jarvis indexes installed Start Menu shortcuts and lists visible windows:
@@ -250,7 +263,7 @@ Electron's normal `globalShortcut` API cannot detect modifier-only key releases.
 - Chromium records the microphone. The renderer decodes and resamples the result to mono 16 kHz PCM WAV in memory.
 - In local mode, WAV bytes go through stdin to a short-lived PowerShell process using a memory stream. **No audio file is created.**
 - **Text-to-speech:** Windows `System.Speech.Synthesis.SpeechSynthesizer` plays through the default audio device using the installed system voice. The app does not use a browser speech engine, remote voice, or TTS credential. Use **Settings → Test system voice** to verify output.
-- Settings persist only the speech-output preference. Configured OpenAI and Tavily API keys are stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it. Long-term memory facts and recent turn episodes are stored locally at `%APPDATA%\project-jarvis\memory.json`; delete that file to reset memory.
+- Settings persist only the speech-output preference. Configured OpenAI and Tavily API keys are stored separately as DPAPI ciphertext. Recordings and audio are never persisted. A local JSONL trace of each turn (transcript, model decision, tool call and result) is written to `%APPDATA%\project-jarvis\logs\agent-trace.jsonl` for debugging; delete that file to clear it. Long-term memory facts and recent turn episodes are stored locally at `%APPDATA%\project-jarvis\memory.json`; delete that file to reset memory. Long-running research reports are saved locally under `%APPDATA%\project-jarvis\research\`.
 
 Windows recognition quality depends on the microphone, language pack, voice, and technical vocabulary. OpenAI is available because the default system engine can be materially less accurate, especially for names and code terms.
 

@@ -58,6 +58,8 @@ Both paths have a 45-second timeout and process/network cancellation. Keys are e
 
 `MemoryStore` is the durable layer at `userData/memory.json`. It stores bounded facts (topic/content/aliases/canonical/pinned), automatically recorded turn episodes, and learned name/spelling aliases. Each turn injects a compact fact summary and keyword-relevant memories into the prompt, and the model can call `search_memory`/`remember_memory`. The model transport uses the OpenAI Responses API with `reasoning.effort = low`, since `/v1/chat/completions` rejects reasoning with function tools for `gpt-6-luna`.
 
+`ResearchJobManager` runs long-running research in the background. `start_research_job` returns a job id immediately; the job plans queries, searches, reads pages with domain limits, reflects on gaps, synthesizes a cited report, saves it under `userData/research/`, and remembers the summary. Progress flows to the renderer over the `research:update` IPC event; completion is spoken when the app is idle, otherwise shown as a notice. `get_research_status` and `cancel_research_job` expose status and cancellation. The same `SearchProvider` (Tavily-first, DuckDuckGo fallback) is used by quick `research_web` lookups and by the job loop.
+
 A turn allows at most four tool steps. Each result is appended to the model context, so the model can verify, retry or explain rather than claiming success blindly. Duplicate calls are detected and not re-executed. `type_text` and other medium/high-risk tools still go through policy and confirmation.
 
 `JsonlTrace` writes one line per turn to `userData/logs/agent-trace.jsonl`: transcript, model decision, tool name/arguments, result and duration. It is local, capped and rotated, and contains no audio.

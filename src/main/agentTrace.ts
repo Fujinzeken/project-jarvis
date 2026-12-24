@@ -1,6 +1,8 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import type { ResearchJobStatus, ResearchStage } from '../shared/research'
+
 export type AgentTraceEvent =
   | { type: 'turn'; turnId: string; at: number; transcript: string }
   | { type: 'model'; turnId: string; at: number; step: number; toolCalls: string[]; hasText: boolean }
@@ -13,6 +15,17 @@ export type AgentTraceEvent =
       kind: string
       response: string
       durationMs: number
+    }
+  | {
+      type: 'research'
+      jobId: string
+      at: number
+      status: ResearchJobStatus
+      stage: ResearchStage
+      detail: string
+      queriesDone: number
+      pagesRead: number
+      sourcesFound: number
     }
 
 export interface AgentTrace {

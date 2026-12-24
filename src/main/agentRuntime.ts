@@ -100,10 +100,14 @@ function systemPrompt(
     'Grounding rules:\n' +
     '- Never invent contacts, apps, projects, sessions, file paths, URLs or message contents.\n' +
     '- Call find_contacts before send_message when the contact name is partial, ambiguous or a pronoun.\n' +
-    '- When the user asks you to check, look up, research, compare, or report anything from the web ' +
-    '(weather, news, prices, definitions, current facts), call research_web directly. It searches and reads ' +
-    'results and returns a summary. Do NOT call open_url to a search page for this; the browser is visible ' +
-    'to the user but open_url cannot read it.\n' +
+    '- For a quick single-answer lookup (weather, a definition, one fact), call research_web. It ' +
+    'searches and reads results and returns a summary. Do NOT call open_url to a search page for this; ' +
+    'the browser is visible to the user but open_url cannot read it.\n' +
+    '- For long-running, multi-source, comparative or "research X thoroughly" requests, call ' +
+    'start_research_job instead of research_web. Pass only the concise research question as the topic, ' +
+    'not delivery instructions such as "save the report" or "tell me when done". It runs in the background. ' +
+    'Tell the user what question is being researched and that you will report the summary when it finishes. ' +
+    'Do not poll it in the same turn; use get_research_status only if the user asks about the research.\n' +
     '- Call open_url only to open a specific URL the user gave or that you already know. Call open_app only ' +
     'with a real installed app name such as Chrome, Edge or VS Code; "browser" is not an app name.\n' +
     '- If the user corrects a spelling, apply the correction literally before searching. Never claim a ' +

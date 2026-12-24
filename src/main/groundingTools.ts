@@ -1,4 +1,5 @@
 import type { ClarificationCandidate } from '../shared/actions'
+import type { ResearchJobProgress } from '../shared/research'
 
 export interface GroundingContactFinder {
   findContacts(alias: string): Promise<{
@@ -59,6 +60,12 @@ export interface GroundingMemory {
   rememberContactAlias?(alias: string, canonical: string): void
 }
 
+export interface GroundingResearchJobs {
+  start(topic: string, options?: { maxQueries?: number; maxPages?: number }): ResearchJobProgress
+  get(jobId?: string): ResearchJobProgress | null
+  cancel(jobId?: string): ResearchJobProgress | null
+}
+
 export interface GroundingDeps {
   contacts?: GroundingContactFinder
   windows?: GroundingWindowLister
@@ -66,6 +73,7 @@ export interface GroundingDeps {
   sessions?: GroundingSessionLister
   history?: GroundingChatHistory
   memory?: GroundingMemory
+  research?: GroundingResearchJobs
 }
 
 export interface GroundingToolSchema {
@@ -105,6 +113,8 @@ function clip(value: string, limit: number): string {
   const trimmed = value.trim()
   return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed
 }
+
+const MAX_RESEARCH_SOURCES = 12
 
 /**
  * Read-only tools the planner can call to resolve a reference before acting.
@@ -227,6 +237,60 @@ export class GroundingTools {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'start_research_job',
+        description:
+          'Start a long-running background research loop on a topic. It plans multiple search queries, reads sources, reflects on gaps, writes a cited report to disk, saves the conclusion to long-term memory, and announces the summary when finished. Use this for deep, multi-source, comparative, or "research X thoroughly" requests. For a quick single-answer lookup (weather, a definition, one fact) use research_web instead. Returns immediately with a job id; do not poll it in the same turn.',
+        parameters: {
+          type: 'object',
+          properties: {
+            topic: {
+              type: 'string',
+              description:
+                'Concise research question or topic with any scope/comparison, for example "health effects of intermittent fasting". Do not include delivery instructions like "save the report" or "tell me when done".',
+            },
+            depth: {
+              type: 'string',
+              enum: ['standard', 'deep'],
+              description: 'standard searches up to 5 queries and reads up to 6 pages; deep uses up to 8 queries and 10 pages.',
+            },
+          },
+          required: ['topic'],
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_research_status',
+        description:
+          'Check the progress or result of the most recent research job, or a specific job by id. Use only when the user asks about the research or before starting a duplicate job.',
+        parameters: {
+          type: 'object',
+          properties: {
+            jobId: { type: 'string', description: 'Optional research job id. Defaults to the latest job.' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'cancel_research_job',
+        description: 'Cancel the latest running research job, or a specific job by id.',
+        parameters: {
+          type: 'object',
+          properties: {
+            jobId: { type: 'string', description: 'Optional research job id. Defaults to the latest running job.' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
   ]
 
   constructor(private readonly deps: GroundingDeps = {}) {}
@@ -251,6 +315,10 @@ export class GroundingTools {
         case 'search_memory':
         case 'remember_memory':
           return Boolean(this.deps.memory)
+        case 'start_research_job':
+        case 'get_research_status':
+        case 'cancel_research_job':
+          return Boolean(this.deps.research)
         default:
           return false
       }
@@ -278,6 +346,12 @@ export class GroundingTools {
           return await this.searchMemory(input)
         case 'remember_memory':
           return await this.rememberMemory(input)
+        case 'start_research_job':
+          return await this.startResearchJob(input)
+        case 'get_research_status':
+          return await this.getResearchStatus(input)
+        case 'cancel_research_job':
+          return await this.cancelResearchJob(input)
         default:
           return result({ error: `Unknown tool: ${name}` })
       }
@@ -440,5 +514,61 @@ export class GroundingTools {
       tags: ['agent'],
     })
     return result({ ok: true, topic, saved: true })
+  }
+
+  private researchSnapshot(job: ResearchJobProgress): Record<string, unknown> {
+    return {
+      jobId: job.id,
+      topic: job.topic,
+      status: job.status,
+      stage: job.stage,
+      detail: job.detail,
+      queriesDone: job.queriesDone,
+      queryCount: job.queries.length,
+      pagesRead: job.pagesRead,
+      sourcesFound: job.sourcesFound,
+      summary: job.summary,
+      reportPath: job.reportPath,
+      error: job.error,
+      sources: job.sources?.slice(0, MAX_RESEARCH_SOURCES),
+    }
+  }
+
+  private async startResearchJob(input: unknown): Promise<string> {
+    if (!this.deps.research) return result({ error: 'Long-running research is unavailable.' })
+    const topic = parseText(input, 'topic')
+    if (!topic) return result({ error: 'A research topic is required.' })
+    const depth = parseText(input, 'depth')
+    const options =
+      depth === 'deep' ? { maxQueries: 8, maxPages: 10 } : { maxQueries: 5, maxPages: 6 }
+    const job = this.deps.research.start(topic, options)
+    return result({
+      ...this.researchSnapshot(job),
+      started: true,
+      note: 'Research is running in the background. Tell the user what question is being researched and that you will report the summary when it finishes. Do not poll for it in this turn.',
+    })
+  }
+
+  private async getResearchStatus(input: unknown): Promise<string> {
+    if (!this.deps.research) return result({ error: 'Long-running research is unavailable.' })
+    const jobId = parseText(input, 'jobId') ?? undefined
+    const job = this.deps.research.get(jobId)
+    if (!job) {
+      return result({
+        job: null,
+        note: jobId ? `No research job with id ${jobId} was found.` : 'No research jobs have been started.',
+      })
+    }
+    return result({ job: this.researchSnapshot(job) })
+  }
+
+  private async cancelResearchJob(input: unknown): Promise<string> {
+    if (!this.deps.research) return result({ error: 'Long-running research is unavailable.' })
+    const jobId = parseText(input, 'jobId') ?? undefined
+    const job = this.deps.research.cancel(jobId)
+    if (!job) {
+      return result({ job: null, note: 'There is no research job to cancel.' })
+    }
+    return result({ job: this.researchSnapshot(job), cancelled: job.status === 'cancelled' })
   }
 }

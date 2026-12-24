@@ -9,6 +9,7 @@ import type {
   ConfirmationTarget,
   SendMessageClarificationContext,
 } from '../../shared/actions'
+import type { ResearchJobProgress } from '../../shared/research'
 import {
   MAX_AUDIO_BYTES,
   type ApiKeyStatus,
@@ -191,6 +192,7 @@ export interface AssistantStoreState {
   lastAction: ActionView | null
   pendingClarification: ClarificationView | null
   pendingConfirmation: ConfirmationView | null
+  researchJob: ResearchJobProgress | null
   error: string | null
   notice: string | null
   speechPaused: boolean
@@ -209,6 +211,7 @@ export interface AssistantStoreState {
   startListening: () => Promise<void>
   finishListening: () => Promise<void>
   handleGlobalHold: (phase: GlobalHoldPhase) => void
+  handleResearchUpdate: (progress: ResearchJobProgress) => void
   setHotkeyStatus: (status: HotkeyStatus) => void
   chooseClarification: (candidate: ClarificationCandidate) => Promise<void>
   confirmAction: () => Promise<void>
@@ -434,6 +437,7 @@ export function createAssistantStore(services: AssistantServices) {
       lastAction: null,
       pendingClarification: null,
       pendingConfirmation: null,
+      researchJob: null,
       error: null,
       notice: null,
       speechPaused: false,
@@ -610,6 +614,36 @@ export function createAssistantStore(services: AssistantServices) {
         } else if (status !== 'listening') {
           void get().startListening()
         }
+      },
+
+      handleResearchUpdate: (progress) => {
+        set({ researchJob: progress })
+        if (progress.status === 'running') {
+          set({ notice: `Research: ${progress.detail}` })
+          return
+        }
+        if (progress.status === 'completed') {
+          const summary =
+            progress.summary?.trim() || `Research on ${progress.topic} is complete.`
+          const current = get()
+          set({ notice: null })
+          if (current.status === 'idle') {
+            const activeOperation = ++operation
+            services.tts.stop()
+            set({ response: summary, error: null, notice: null })
+            void speakResponse(summary, activeOperation)
+          } else {
+            set({
+              notice: `Research finished: ${progress.topic}. Ask me to read the findings when ready.`,
+            })
+          }
+          return
+        }
+        if (progress.status === 'cancelled') {
+          set({ notice: 'Research cancelled.' })
+          return
+        }
+        set({ notice: `Research failed: ${progress.error ?? progress.detail}` })
       },
 
       setHotkeyStatus: (hotkey) => set({ hotkey }),

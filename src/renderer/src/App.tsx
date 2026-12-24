@@ -675,6 +675,9 @@ export function App() {
     const removeHotkeyStatusListener = window.jarvis.onHotkeyStatus((status) => {
       assistantStore.getState().setHotkeyStatus(status)
     })
+    const removeResearchListener = window.jarvis.onResearchUpdate((progress) => {
+      assistantStore.getState().handleResearchUpdate(progress)
+    })
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       const state = assistantStore.getState()
@@ -687,6 +690,7 @@ export function App() {
     return () => {
       removeHoldListener()
       removeHotkeyStatusListener()
+      removeResearchListener()
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [])

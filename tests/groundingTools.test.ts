@@ -199,6 +199,69 @@ describe('GroundingTools', () => {
     expect(rememberContactAlias).toHaveBeenCalledWith('Mi Princessa', 'Mi Princesa')
   })
 
+  it('starts, checks and cancels background research jobs', async () => {
+    const job = {
+      id: 'job-1',
+      topic: 'long-running research',
+      status: 'running' as const,
+      stage: 'planning' as const,
+      detail: 'Planning research questions',
+      queries: [] as string[],
+      queriesDone: 0,
+      pagesRead: 0,
+      sourcesFound: 0,
+      startedAt: 1,
+      updatedAt: 1,
+    }
+    const research = {
+      start: vi.fn().mockReturnValue(job),
+      get: vi.fn().mockReturnValue({
+        ...job,
+        status: 'completed',
+        stage: 'done',
+        summary: 'Short summary.',
+        reportPath: 'C:\\reports\\research.md',
+      }),
+      cancel: vi.fn().mockReturnValue({
+        ...job,
+        status: 'cancelled',
+        stage: 'cancelled',
+        detail: 'Research cancelled.',
+      }),
+    }
+    const tools = new GroundingTools({ research })
+
+    expect(tools.toOpenAiTools().map((tool) => tool.function.name)).toEqual(
+      expect.arrayContaining(['start_research_job', 'get_research_status', 'cancel_research_job']),
+    )
+
+    const started = JSON.parse(
+      await tools.run('start_research_job', { topic: 'long-running research', depth: 'deep' }),
+    )
+    expect(research.start).toHaveBeenCalledWith('long-running research', {
+      maxQueries: 8,
+      maxPages: 10,
+    })
+    expect(started).toMatchObject({
+      started: true,
+      jobId: 'job-1',
+      status: 'running',
+      note: expect.stringContaining('background'),
+    })
+
+    const status = JSON.parse(await tools.run('get_research_status', {}))
+    expect(research.get).toHaveBeenCalledWith(undefined)
+    expect(status.job).toMatchObject({
+      status: 'completed',
+      summary: 'Short summary.',
+      reportPath: 'C:\\reports\\research.md',
+    })
+
+    const cancelled = JSON.parse(await tools.run('cancel_research_job', { jobId: 'job-1' }))
+    expect(research.cancel).toHaveBeenCalledWith('job-1')
+    expect(cancelled).toMatchObject({ cancelled: true, job: { status: 'cancelled' } })
+  })
+
   it('converts a dependency failure into a tool error instead of throwing', async () => {
     const tools = new GroundingTools({
       contacts: { findContacts: vi.fn().mockRejectedValue(new Error('Telegram is not running.')) },

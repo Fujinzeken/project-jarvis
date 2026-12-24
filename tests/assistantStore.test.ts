@@ -636,3 +636,62 @@ describe('assistant request lifecycle', () => {
     expect(store.getState().error).toBe('Microphone access was denied.')
   })
 })
+
+describe('background research job updates', () => {
+  const baseJob = {
+    id: 'job-1',
+    topic: 'Lagos weather research',
+    stage: 'searching' as const,
+    detail: 'Searched 1/3 queries',
+    queries: ['q1'],
+    queriesDone: 1,
+    pagesRead: 0,
+    sourcesFound: 2,
+    startedAt: 1,
+    updatedAt: 2,
+  }
+
+  it('shows research progress in the notice area', () => {
+    const { store } = harness()
+
+    store.getState().handleResearchUpdate({ ...baseJob, status: 'running' })
+
+    expect(store.getState().notice).toBe('Research: Searched 1/3 queries')
+    expect(store.getState().researchJob).toMatchObject({ status: 'running' })
+  })
+
+  it('speaks the summary when a job finishes while idle', async () => {
+    const { store, speak } = harness()
+
+    store.getState().handleResearchUpdate({
+      ...baseJob,
+      status: 'completed',
+      stage: 'done',
+      detail: 'Research complete',
+      summary: 'Lagos will be warm and cloudy today.',
+      reportPath: 'C:\\reports\\research.md',
+    })
+
+    await vi.waitFor(() =>
+      expect(speak).toHaveBeenCalledWith('Lagos will be warm and cloudy today.'),
+    )
+    expect(store.getState().response).toBe('Lagos will be warm and cloudy today.')
+    expect(store.getState().researchJob?.status).toBe('completed')
+  })
+
+  it('does not interrupt an active request and leaves a notice instead', () => {
+    const { store, speak } = harness()
+    store.setState({ status: 'executing' })
+
+    store.getState().handleResearchUpdate({
+      ...baseJob,
+      status: 'completed',
+      stage: 'done',
+      detail: 'Research complete',
+      summary: 'Lagos will be warm and cloudy today.',
+    })
+
+    expect(speak).not.toHaveBeenCalled()
+    expect(store.getState().notice).toContain('Research finished')
+  })
+})

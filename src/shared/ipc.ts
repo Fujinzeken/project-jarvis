@@ -13,6 +13,7 @@ export const IPC = {
   confirmAction: 'actions:confirm',
   cancelConfirmation: 'actions:cancel-confirmation',
   agentRespond: 'agent:respond',
+  researchUpdate: 'research:update',
   chooseDirectory: 'projects:choose-directory',
   globalHold: 'voice:hold',
   hotkeyStatus: 'voice:hotkey-status',

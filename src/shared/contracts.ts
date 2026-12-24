@@ -6,6 +6,7 @@ import type {
   AssistantAction,
 } from './actions'
 import { projectSchema } from './projects'
+import type { ResearchJobProgress } from './research'
 
 export const MAX_RECORDING_MS = 60_000
 export const MAX_AUDIO_BYTES = 12 * 1024 * 1024
@@ -128,4 +129,5 @@ export interface JarvisApi {
   chooseDirectory(): Promise<string | null>
   onGlobalHold(callback: (phase: GlobalHoldPhase) => void): () => void
   onHotkeyStatus(callback: (status: HotkeyStatus) => void): () => void
+  onResearchUpdate(callback: (progress: ResearchJobProgress) => void): () => void
 }
