@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { shell } from 'electron'
+import { clipboard, shell } from 'electron'
 
 import type { ProjectConfig } from '../shared/projects'
 import type { DesktopAdapter } from './actions'
@@ -70,6 +70,10 @@ export class WindowsDesktopAdapter implements DesktopAdapter {
 
   openUrl(url: string): Promise<void> {
     return this.openExternal(url)
+  }
+
+  copyText(text: string): void {
+    clipboard.writeText(text)
   }
 
   async openPath(path: string): Promise<void> {

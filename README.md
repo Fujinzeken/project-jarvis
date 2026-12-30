@@ -55,9 +55,14 @@ This creates **Desktop → Jarvis** and **Start Menu → Jarvis**, pointing at t
 Optional extra switches:
 
 ```powershell
-npm run shortcuts -- -Autostart   # also add a Windows Startup shortcut (starts on sign-in)
 npm run shortcuts -- -Remove      # remove Desktop, Start Menu and Startup shortcuts
 ```
+
+### System tray and starting with Windows
+
+Closing the Jarvis window hides it to the **system tray** instead of quitting. Click or double-click the tray icon to reopen the window; right-click the tray icon for **Open Jarvis**, **Start with Windows** and **Quit Jarvis**.
+
+**Settings → Start with Windows** toggles login launch using the Windows login-item API (it also mirrors the checkbox in the tray menu). `npm run shortcuts -- -Autostart` can also add a Startup shortcut, but the Settings toggle is preferred so there is only one entry.
 
 These are development shortcuts tied to the repo location; the signed installer will provide its own shortcuts later.
 
@@ -184,7 +189,7 @@ Jarvis is a single tool-using agent, not a phrase matcher in front of a chat mod
   - recent turn episodes recorded automatically so “speaking about X, what was your analysis?” can recall earlier work,
   - learned name/spelling aliases from contact lookups and successful sends (for example `Mi Princessa → Mi Princesa`).
 - Every turn injects a compact fact summary plus keyword-relevant memories into the prompt. The agent can also call `search_memory` for a deeper recall, and `remember_memory` to store a correction or conclusion explicitly.
-- Memory is filesystem-local state, not a cloud vector database. Deleting `memory.json` resets long-term memory; passwords, API keys and other secrets are never stored.
+- Memory is filesystem-local state, not a cloud vector database. Ask Jarvis to **forget a saved fact** to remove it (`forget_memory`; ambiguous matches ask which one) or to **start a new topic** to clear short-term conversation context (`reset_conversation`; long-term memory stays). Deleting `memory.json` resets all long-term memory. Passwords, API keys and other secrets are never stored.
 
 ### OpenCode coding-agent bridge
 
@@ -250,6 +255,8 @@ For deep, multi-source or comparative questions, Jarvis starts a background rese
 Progress is shown in the UI notice area. When the job finishes while Jarvis is idle it speaks the summary; if you are in the middle of another request it leaves a “Research finished” notice instead of interrupting. You can ask for status or cancel by voice. Budgets are bounded (5 minutes, 5 queries/6 pages standard, 8/10 deep, 2 pages per domain).
 
 **Human-in-the-loop checkpoint:** after the first search and reading round, the gap-review step can pause the job (`awaiting_input`) and ask one short question with 2–4 options when there is a genuine fork — for example unclear scope or which alternative to investigate. Jarvis speaks the question (or leaves a notice if busy); your spoken reply is passed back with `answer_research_job`, and the job resumes with that decision included in its reasoning and report context. “Cancel the research” stops it instead. Waiting time does not count against the job’s time budget.
+
+**Sharing results:** ask Jarvis to read the report back, copy it to the clipboard (`copy_text`), or send a summary/report to a Telegram contact (existing `send_message`). Long reports are saved to disk; Jarvis prefers sending a concise summary plus the saved path over flooding a chat.
 
 ### Launch or focus apps
 

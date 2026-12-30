@@ -73,6 +73,8 @@ function actionArguments(action: AssistantAction): Record<string, unknown> {
       return { path: action.path }
     case 'type_text':
       return { text: action.text, target_app: action.targetApp }
+    case 'copy_text':
+      return { text: action.text }
     case 'send_message':
       return {
         platform: action.platform,

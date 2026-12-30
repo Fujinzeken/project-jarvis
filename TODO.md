@@ -89,7 +89,8 @@ Legend:
 - [x] Recipient-perspective message composition and last-3-message Telegram context for reply/pronoun resolution
 - [x] Model planning through the Responses API with reasoning enabled (`reasoning.effort = low`)
 - [x] Long-term memory store (`userData/memory.json`): durable facts, spellings/aliases, turn episodes, `search_memory`/`remember_memory`
-- [ ] Memory management UI and explicit “forget that” command; optional embedding/hybrid recall for paraphrases
+- [x] “Forget that” voice command (`forget_memory`, asks when ambiguous) and `reset_conversation` new-topic control
+- [ ] Memory management UI, export, and optional embedding/hybrid recall for paraphrases
 - [x] Local JSONL turn trace at `userData/logs/agent-trace.jsonl` for debugging model/tool decisions
 - [x] Removed the plan/conversation fork from the app IPC surface; every request uses the agent runtime
 - [ ] Delete the legacy regex planner internals in `actions.ts` and port their remaining tests to the agent surface
@@ -116,8 +117,8 @@ These are extensions beyond the original MVP milestones.
   - [x] Visible progress updates, cancellation tool, and spoken completion announcement when idle
   - [x] Human-in-the-loop checkpoint: pause at a genuine fork, ask one question with options, resume from the spoken answer
   - [~] Show source titles and links (included in saved report and status; not yet in the voice reply)
-  - [ ] Copy the research summary to the clipboard
-  - [ ] Hand the summary to any configured message provider as a draft (Telegram first, not Telegram-only)
+  - [x] Copy the research summary/report to the clipboard (`get_research_report` + `copy_text`)
+  - [~] Hand a research summary/report to Telegram through the existing `send_message` (dedicated draft/approval flow not yet built)
   - [ ] Show generated content for approval before sending or saving
 - [ ] Generic messaging adapter beyond Telegram
 - [x] Short-term task context
@@ -170,7 +171,7 @@ These are extensions beyond the original MVP milestones.
 - [x] Follow-ups: “go deeper,” “give an example,” “next,” “quiz me”
 - [x] Stop/replay controls; “continue” works through conversation context
 - [ ] Optional automatic web research when current knowledge is insufficient
-- [ ] Explicit reset/new-topic conversation control
+- [x] Explicit reset/new-topic conversation control (`reset_conversation`; clears short-term context only)
 
 ## Original MVP gaps
 
@@ -188,7 +189,9 @@ These are extensions beyond the original MVP milestones.
 
 - [ ] Windows installer, app identity and signed executable
 - [x] Desktop and Start Menu launcher shortcuts (`npm run shortcuts`), optional Startup shortcut with `-Autostart`
-- [ ] Tray mode and clean update path
+- [x] System tray: close hides the window; tray menu opens, toggles Start with Windows, and quits
+- [x] Settings toggle for Start with Windows (Windows login-item API)
+- [ ] Clean update path
 - [ ] Integration tests for Telegram, TTS, app launching and window focus
 - [ ] Recovery when an application changes its accessibility tree
 - [ ] Contact-memory management UI, export and reset

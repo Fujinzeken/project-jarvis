@@ -20,6 +20,7 @@ export class SettingsStore {
     this.settings = {
       speechEnabled: true,
       reviewTranscript: false,
+      startWithWindows: false,
       vocabulary: [],
       projects: [],
       workspaceRoots: defaultWorkspaceRoots,

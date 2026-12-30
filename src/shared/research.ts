@@ -39,6 +39,7 @@ export interface ResearchJobProgress {
   startedAt: number
   updatedAt: number
   summary?: string
+  report?: string
   reportPath?: string
   error?: string
   sources?: ResearchSource[]

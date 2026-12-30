@@ -36,6 +36,33 @@ describe('GroundingTools', () => {
     ])
   })
 
+  it('forgets a matching memory and reports ambiguous candidates', async () => {
+    const forgetFact = vi
+      .fn()
+      .mockReturnValueOnce({
+        removed: [{ topic: 'Mana Bolt analysis', content: 'Lower the cost.' }],
+        candidates: [],
+      })
+      .mockReturnValueOnce({ removed: [], candidates: ['Mana Bolt analysis', 'Mana Bolt cost'] })
+    const tools = new GroundingTools({ memory: { forgetFact } })
+
+    expect(tools.toOpenAiTools().map((tool) => tool.function.name)).toContain('forget_memory')
+
+    const removed = JSON.parse(await tools.run('forget_memory', { query: 'mana bolt analysis' }))
+    expect(forgetFact).toHaveBeenCalledWith('mana bolt analysis')
+    expect(removed).toMatchObject({
+      removed: true,
+      topics: ['Mana Bolt analysis'],
+    })
+
+    const ambiguous = JSON.parse(await tools.run('forget_memory', { query: 'mana bolt' }))
+    expect(ambiguous).toMatchObject({
+      removed: false,
+      candidates: ['Mana Bolt analysis', 'Mana Bolt cost'],
+    })
+    expect(ambiguous.note).toContain('which one')
+  })
+
   it('reports the spelling that actually matched after a retry', async () => {
     const tools = new GroundingTools({
       contacts: {
@@ -220,6 +247,7 @@ describe('GroundingTools', () => {
         status: 'completed',
         stage: 'done',
         summary: 'Short summary.',
+        report: '# Research report',
         reportPath: 'C:\\reports\\research.md',
       }),
       cancel: vi.fn().mockReturnValue({
@@ -259,6 +287,14 @@ describe('GroundingTools', () => {
     expect(research.get).toHaveBeenCalledWith(undefined)
     expect(status.job).toMatchObject({
       status: 'completed',
+      summary: 'Short summary.',
+      reportPath: 'C:\\reports\\research.md',
+    })
+
+    const report = JSON.parse(await tools.run('get_research_report', {}))
+    expect(report).toMatchObject({
+      topic: 'long-running research',
+      report: '# Research report',
       summary: 'Short summary.',
       reportPath: 'C:\\reports\\research.md',
     })

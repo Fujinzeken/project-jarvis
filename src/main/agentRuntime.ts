@@ -83,6 +83,20 @@ const ASK_USER_TOOL: AgentToolSchema = {
   },
 }
 
+const RESET_CONVERSATION_TOOL: AgentToolSchema = {
+  type: 'function',
+  function: {
+    name: 'reset_conversation',
+    description:
+      'Clear the short-term conversation context (recent turns, pronouns, pending request). Use when the user asks to start a new topic, reset the conversation, or forget what we were just discussing. Long-term memory is not cleared.',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+}
+
 function systemPrompt(
   projects: ProjectConfig[],
   sessionMemory: string,
@@ -145,7 +159,10 @@ function systemPrompt(
     'proposed exact message instead of guessing.\n' +
     '- When completing a pending message request, compose the message from the user\'s raw wording for the ' +
     'recipient; never paste stored raw wording verbatim if it refers to the recipient in third person.\n' +
-    '- After sending, quote the exact message text in your reply.\n\n' +
+    '- After sending, quote the exact message text in your reply.\n' +
+    '- To share a research report, call get_research_report first. Use copy_text when the user asks to copy ' +
+    'it to the clipboard. To send it on Telegram, use send_message with the requested recipient and either the ' +
+    'report or a concise summary; for long reports prefer sending the summary and mentioning the saved report path.\n\n' +
     'Long-term memory rules:\n' +
     '- You have persistent memory across sessions. Use search_memory when the user refers to prior work, a ' +
     'previous analysis, a past conversation, a project, or a name and you do not already see the context.\n' +
@@ -155,7 +172,12 @@ function systemPrompt(
     '- When the user corrects a name or spelling, save the canonical spelling and the alias they used. ' +
     'Do not ask the user to re-explain something that is already in memory.\n' +
     '- Conversation episodes are saved automatically; save durable conclusions as facts so they can be ' +
-    'recalled without replaying the whole conversation.\n\n' +
+    'recalled without replaying the whole conversation.\n' +
+    '- When the user asks to forget a saved fact, call forget_memory with a specific topic or description. ' +
+    'If several memories match, ask which one instead of guessing. Automatic turn episodes are not facts; ' +
+    'do not claim they were deleted unless you deleted a fact.\n' +
+    '- When the user asks to start a new topic, reset the conversation, or forget what we were discussing, ' +
+    'call reset_conversation. Long-term memory is separate and stays unless they ask to forget a fact.\n\n' +
     `Configured project names, and no others: ${JSON.stringify(projectNames)}.\n` +
     (sessionMemory ? `\n${sessionMemory}\n` : '') +
     (longTermMemory ? `\nLong-term memory (durable facts):\n${longTermMemory}\n` : '') +
@@ -207,6 +229,7 @@ export class AgentRuntime {
     const tools = [
       ...this.deps.registry.toAgentTools(),
       ...this.deps.grounding.toOpenAiTools(),
+      RESET_CONVERSATION_TOOL,
       ASK_USER_TOOL,
     ]
     const longTermMemory = this.deps.memory?.summary() ?? ''
@@ -373,6 +396,16 @@ export class AgentRuntime {
       content: null,
       toolCalls: [call],
     })
+
+    if (call.name === 'reset_conversation') {
+      this.deps.session.reset()
+      return {
+        kind: 'text',
+        response:
+          'Starting a fresh topic. Short-term conversation context is cleared; long-term memory is unchanged unless you ask me to forget something.',
+        steps,
+      }
+    }
 
     if (call.name === 'ask_user') {
       const record = (args ?? {}) as Record<string, unknown>

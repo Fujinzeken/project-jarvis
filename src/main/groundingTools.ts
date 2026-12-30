@@ -58,6 +58,10 @@ export interface GroundingMemory {
   }>
   resolveAlias?(alias: string): { canonical?: string } | undefined
   rememberContactAlias?(alias: string, canonical: string): void
+  forgetFact?(query: string): {
+    removed: Array<{ topic: string; content: string }>
+    candidates: string[]
+  }
 }
 
 export interface GroundingResearchJobs {
@@ -241,6 +245,20 @@ export class GroundingTools {
     {
       type: 'function',
       function: {
+        name: 'forget_memory',
+        description:
+          'Remove a durable fact from long-term memory when the user asks to forget it. Give a specific topic, name, or description; if several memories match, ask the user which one before calling again with a more specific query.',
+        parameters: objectParameters({
+          query: {
+            type: 'string',
+            description: 'Topic, name, alias, or description of the memory to forget.',
+          },
+        }),
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'start_research_job',
         description:
           'Start a long-running background research loop on a topic. It plans multiple search queries, reads sources, reflects on gaps, writes a cited report to disk, saves the conclusion to long-term memory, and announces the summary when finished. Use this for deep, multi-source, comparative, or "research X thoroughly" requests. For a quick single-answer lookup (weather, a definition, one fact) use research_web instead. Returns immediately with a job id; do not poll it in the same turn.',
@@ -315,6 +333,24 @@ export class GroundingTools {
         },
       },
     },
+    {
+      type: 'function',
+      function: {
+        name: 'get_research_report',
+        description:
+          'Return the saved markdown report of the latest completed research job (or a specific job by id). Use before copying a research report or sending it to someone. For long reports, prefer sending a concise summary plus the saved file path, or copy the full report when asked.',
+        parameters: {
+          type: 'object',
+          properties: {
+            jobId: {
+              type: 'string',
+              description: 'Optional research job id. Defaults to the latest job.',
+            },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
   ]
 
   constructor(private readonly deps: GroundingDeps = {}) {}
@@ -338,11 +374,13 @@ export class GroundingTools {
           return Boolean(this.deps.history)
         case 'search_memory':
         case 'remember_memory':
+        case 'forget_memory':
           return Boolean(this.deps.memory)
         case 'start_research_job':
         case 'get_research_status':
         case 'cancel_research_job':
         case 'answer_research_job':
+        case 'get_research_report':
           return Boolean(this.deps.research)
         default:
           return false
@@ -371,6 +409,8 @@ export class GroundingTools {
           return await this.searchMemory(input)
         case 'remember_memory':
           return await this.rememberMemory(input)
+        case 'forget_memory':
+          return await this.forgetMemory(input)
         case 'start_research_job':
           return await this.startResearchJob(input)
         case 'get_research_status':
@@ -379,6 +419,8 @@ export class GroundingTools {
           return await this.cancelResearchJob(input)
         case 'answer_research_job':
           return await this.answerResearchJob(input)
+        case 'get_research_report':
+          return await this.getResearchReport(input)
         default:
           return result({ error: `Unknown tool: ${name}` })
       }
@@ -543,6 +585,34 @@ export class GroundingTools {
     return result({ ok: true, topic, saved: true })
   }
 
+  private async forgetMemory(input: unknown): Promise<string> {
+    if (!this.deps.memory?.forgetFact) {
+      return result({ error: 'Long-term memory is unavailable.' })
+    }
+    const query = parseText(input, 'query')
+    if (!query) return result({ error: 'A memory topic or description is required.' })
+    const outcome = this.deps.memory.forgetFact(query)
+    if (outcome.removed.length > 0) {
+      return result({
+        removed: true,
+        topics: outcome.removed.map((fact) => fact.topic),
+        note: 'Forgot that memory.',
+      })
+    }
+    if (outcome.candidates.length > 0) {
+      return result({
+        removed: false,
+        candidates: outcome.candidates,
+        note: 'Multiple memories match. Ask the user which one to forget instead of guessing.',
+      })
+    }
+    return result({
+      removed: false,
+      candidates: [],
+      note: 'No matching memory was found. You may call search_memory to check.',
+    })
+  }
+
   private researchSnapshot(job: ResearchJobProgress): Record<string, unknown> {
     return {
       jobId: job.id,
@@ -624,6 +694,36 @@ export class GroundingTools {
       answered: true,
       job: this.researchSnapshot(job),
       note: 'The research job is resuming with the user\'s decision. Tell the user it is continuing in the background.',
+    })
+  }
+
+  private async getResearchReport(input: unknown): Promise<string> {
+    if (!this.deps.research) return result({ error: 'Long-running research is unavailable.' })
+    const jobId = parseText(input, 'jobId') ?? undefined
+    const job = this.deps.research.get(jobId)
+    if (!job) {
+      return result({
+        report: null,
+        note: jobId ? `No research job with id ${jobId} was found.` : 'No research jobs have been started.',
+      })
+    }
+    if (job.status !== 'completed' || !job.report) {
+      return result({
+        report: null,
+        status: job.status,
+        note:
+          job.status === 'awaiting_input'
+            ? 'That research job is still waiting for the user\'s answer and has no report yet.'
+            : 'That research job is not complete yet and has no report.',
+      })
+    }
+    return result({
+      jobId: job.id,
+      topic: job.topic,
+      report: clip(job.report, 12_000),
+      summary: job.summary,
+      reportPath: job.reportPath,
+      sources: job.sources?.slice(0, MAX_RESEARCH_SOURCES),
     })
   }
 }

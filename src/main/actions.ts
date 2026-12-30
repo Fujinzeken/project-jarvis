@@ -699,6 +699,15 @@ export class ActionRegistry {
         validate: (input) => parseActionOfType(input, 'type_text'),
       },
     ],
+    [
+      'copy_text',
+      {
+        type: 'copy_text',
+        label: 'Copy text to clipboard',
+        risk: 'low',
+        validate: (input) => parseActionOfType(input, 'copy_text'),
+      },
+    ],
   ])
 
   get(type: string): ActionDefinition | undefined {
@@ -730,6 +739,7 @@ export interface DesktopAdapter {
   openPath(path: string): Promise<void>
   openProject(project: ProjectConfig): Promise<void>
   openTerminal(project: ProjectConfig): Promise<void>
+  copyText?(text: string): void
 }
 
 export interface LocalFileResolver {
@@ -1324,6 +1334,18 @@ export class ActionService {
     action: AssistantAction,
     target?: TextHandoffTarget,
   ): Promise<ActionExecutionResult> {
+    if (action.type === 'copy_text') {
+      if (!this.desktop.copyText) {
+        return { ok: false, message: 'Clipboard access is unavailable.' }
+      }
+      try {
+        this.desktop.copyText(action.text)
+        return { ok: true, message: 'Copied the text to the clipboard.' }
+      } catch {
+        return { ok: false, message: 'The text could not be copied to the clipboard.' }
+      }
+    }
+
     if (action.type === 'open_url') {
       try {
         await this.desktop.openUrl(action.url)

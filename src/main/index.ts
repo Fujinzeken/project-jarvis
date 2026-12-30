@@ -9,8 +9,11 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
+  Notification,
   safeStorage,
   shell,
+  Tray,
   type IpcMainInvokeEvent,
 } from 'electron'
 import { z } from 'zod'
@@ -26,6 +29,7 @@ import {
   settingsPatchSchema,
   transcriptionRequestSchema,
   type ApiKeyUpdateResult,
+  type AppSettings,
   type SpeechControlAction,
   type SpeechPlaybackResult,
   type SettingsUpdateResult,
@@ -108,6 +112,77 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
   if (!isTrustedSender(event)) throw new Error('Unauthorized IPC sender.')
 }
 
+let tray: Tray | null = null
+let isQuitting = false
+let trayHintShown = false
+let readStartWithWindows: (() => boolean) | null = null
+let writeStartWithWindows: ((enabled: boolean) => Promise<void>) | null = null
+
+function applyStartWithWindows(enabled: boolean): void {
+  if (process.platform !== 'win32') return
+  try {
+    if (app.isPackaged) {
+      app.setLoginItemSettings({ openAtLogin: enabled })
+    } else {
+      app.setLoginItemSettings({
+        openAtLogin: enabled,
+        path: process.execPath,
+        args: [app.getAppPath()],
+      })
+    }
+  } catch {
+    // Login item changes are best effort; the preference is still persisted.
+  }
+}
+
+function rebuildTrayMenu(): void {
+  if (!tray) return
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Jarvis', click: () => showMainWindow() },
+      { type: 'separator' },
+      {
+        label: 'Start with Windows',
+        type: 'checkbox',
+        checked: readStartWithWindows?.() ?? false,
+        click: (item) => {
+          void writeStartWithWindows?.(item.checked)
+        },
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit Jarvis',
+        click: () => {
+          isQuitting = true
+          app.quit()
+        },
+      },
+    ]),
+  )
+}
+
+function createTray(): void {
+  try {
+    tray = new Tray(join(app.getAppPath(), 'resources', 'windows', 'jarvis.ico'))
+    tray.setToolTip('Jarvis')
+    tray.on('click', () => showMainWindow())
+    tray.on('double-click', () => showMainWindow())
+    rebuildTrayMenu()
+  } catch {
+    tray = null
+  }
+}
+
+function showMainWindow(): void {
+  if (!mainWindow) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
 function createWindow(): void {
   const window = new BrowserWindow({
     width: 430,
@@ -129,6 +204,24 @@ function createWindow(): void {
 
   mainWindow = window
   window.once('ready-to-show', () => window.show())
+  window.on('close', (event) => {
+    if (isQuitting || !tray) return
+    event.preventDefault()
+    window.hide()
+    if (!trayHintShown) {
+      trayHintShown = true
+      try {
+        if (Notification.isSupported()) {
+          new Notification({
+            title: 'Jarvis',
+            body: 'Jarvis is still running in the tray. Click the Jarvis tray icon to reopen it.',
+          }).show()
+        }
+      } catch {
+        // A missing tray hint is harmless.
+      }
+    }
+  })
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
@@ -150,6 +243,7 @@ function registerIpc(
   tts: SystemTextToSpeechManager,
   actions: ActionService,
   agent: AgentRuntime,
+  onSettingsUpdated?: (settings: AppSettings) => void,
 ): void {
   let settingsQueue: Promise<void> = Promise.resolve()
 
@@ -211,6 +305,8 @@ function registerIpc(
       try {
         const updated = await settings.update(patch)
         sttProvider.setVocabulary(updated.vocabulary)
+        applyStartWithWindows(updated.startWithWindows)
+        onSettingsUpdated?.(updated)
         return { ok: true, settings: updated }
       } catch {
         return {
@@ -411,10 +507,11 @@ function registerIpc(
 }
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-  }
+  showMainWindow()
+})
+
+app.on('before-quit', () => {
+  isQuitting = true
 })
 
 if (app.requestSingleInstanceLock()) {
@@ -553,13 +650,29 @@ if (app.requestSingleInstanceLock()) {
   ])
   sttProvider.setApiKey(credentials.getApiKey())
   sttProvider.setVocabulary(settings.get().vocabulary)
-  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, agent)
+  readStartWithWindows = () => settings.get().startWithWindows
+  writeStartWithWindows = async (enabled) => {
+    try {
+      const updated = await settings.update({ startWithWindows: enabled })
+      applyStartWithWindows(updated.startWithWindows)
+    } catch {
+      // Keep the previous login-item state if the setting could not be saved.
+    }
+    rebuildTrayMenu()
+  }
+  applyStartWithWindows(settings.get().startWithWindows)
+  registerIpc(settings, hotkeys, sttProvider, credentials, tts, actions, agent, () => {
+    rebuildTrayMenu()
+  })
+  createTray()
   createWindow()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    showMainWindow()
   })
   app.on('will-quit', () => {
+    tray?.destroy()
+    tray = null
     hotkeys.dispose()
     tts.dispose()
     pendingTranscriptions.forEach(({ controller }) => controller.abort())

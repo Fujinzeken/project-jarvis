@@ -614,6 +614,7 @@ export class ResearchJobManager {
         stage: 'done',
         detail: 'Research complete',
         summary: synthesis.summary,
+        report: reportDocument,
         reportPath,
         sources: sourceList,
         queriesDone: progress.queriesDone,

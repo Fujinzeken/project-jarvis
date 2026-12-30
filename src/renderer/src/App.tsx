@@ -403,6 +403,23 @@ function SettingsPanel() {
 
         <div className="setting-row">
           <div>
+            <label htmlFor="start-with-windows">Start with Windows</label>
+            <p>Launch Jarvis automatically when you sign in. Closing the window keeps Jarvis running in the system tray.</p>
+          </div>
+          <button
+            id="start-with-windows"
+            className={`switch ${settings.startWithWindows ? 'on' : ''}`}
+            role="switch"
+            aria-checked={settings.startWithWindows}
+            disabled={saving}
+            onClick={() => void update({ startWithWindows: !settings.startWithWindows })}
+          >
+            <span />
+          </button>
+        </div>
+
+        <div className="setting-row">
+          <div>
             <label htmlFor="speech-enabled">Spoken responses</label>
             <p>Use the installed system voice to read responses aloud.</p>
             <button className="text-button" onClick={testVoice}>Test system voice</button>
@@ -918,6 +935,8 @@ export function App() {
                   <code>{lastAction.action.option}</code>
                 ) : lastAction.action.type === 'type_text' ? (
                   <code>{lastAction.action.targetApp ?? 'active app'}</code>
+                ) : lastAction.action.type === 'copy_text' ? (
+                  <code>clipboard</code>
                 ) : lastAction.action.type === 'open_path' ? (
                   <code>{lastAction.action.path}</code>
                 ) : 'projectName' in lastAction.action ? (

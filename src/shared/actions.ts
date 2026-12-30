@@ -115,6 +115,12 @@ export const assistantActionSchema = z.discriminatedUnion('type', [
       targetApp: z.string().trim().min(1).max(100).optional(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('copy_text'),
+      text: z.string().trim().min(1).max(12_000),
+    })
+    .strict(),
 ])
 
 export type AssistantAction = z.infer<typeof assistantActionSchema>

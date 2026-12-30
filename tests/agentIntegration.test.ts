@@ -137,6 +137,36 @@ describe('agent integration', () => {
     })
   })
 
+  it('copies text to the clipboard through the desktop adapter', async () => {
+    const copyText = vi.fn()
+    const actions = new ActionService(
+      { ...desktop(), copyText },
+      () => null,
+      () => [],
+      fetch,
+    )
+    const runtime = new AgentRuntime({
+      model: scriptedModel([
+        toolCall('copy_text', { text: 'Lagos will be warm today.' }),
+        { content: 'Copied it to your clipboard.', toolCalls: [] },
+      ]),
+      registry: createDefaultToolRegistry(),
+      grounding: new GroundingTools(),
+      actions,
+      session: new AgentSession(),
+      getProjects: () => [],
+    })
+
+    const turn = await runtime.respond('Copy that summary to my clipboard')
+
+    expect(copyText).toHaveBeenCalledWith('Lagos will be warm today.')
+    expect(turn).toMatchObject({
+      kind: 'text',
+      response: 'Copied it to your clipboard.',
+      steps: [{ action: { type: 'copy_text' }, result: { ok: true } }],
+    })
+  })
+
   it('sends an explicit prompt through the OpenCode bridge', async () => {
     const sendPrompt = vi.fn().mockResolvedValue(undefined)
     const actions = new ActionService(

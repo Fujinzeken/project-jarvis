@@ -105,6 +105,23 @@ describe('MemoryStore', () => {
     expect(store.contextFor('unrelated')).toBe('')
   })
 
+  it('forgets one matching fact and reports candidates when ambiguous', async () => {
+    const store = new MemoryStore(tempFile())
+    await store.load()
+    store.rememberFact({ topic: 'Mana Bolt analysis', content: 'Cost should be lower.' })
+    store.rememberFact({ topic: 'Mana Bolt cooldown', content: 'Cooldown should be longer.' })
+
+    const ambiguous = store.forgetFact('mana bolt')
+    expect(ambiguous.removed).toEqual([])
+    expect(ambiguous.candidates).toEqual(['Mana Bolt analysis', 'Mana Bolt cooldown'])
+    expect(store.allFacts()).toHaveLength(2)
+
+    const removed = store.forgetFact('Mana Bolt analysis')
+    expect(removed.removed.map((fact) => fact.topic)).toEqual(['Mana Bolt analysis'])
+    expect(store.allFacts().map((fact) => fact.topic)).toEqual(['Mana Bolt cooldown'])
+    expect(store.forgetFact('nothing here')).toEqual({ removed: [], candidates: [] })
+  })
+
   it('bounds episode memory and supports clearing', async () => {
     const store = new MemoryStore(tempFile())
     await store.load()

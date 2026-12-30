@@ -170,13 +170,15 @@ Hold Ctrl / visible button
 
 - **Renderer:** UI, microphone lifecycle, WAV encoding, and system speech synthesis.
 - **Preload:** narrow typed IPC methods; no general IPC send API and no runtime schema dependency inside the sandbox.
-- **Main:** Windows speech processes, OpenAI requests, DPAPI-encrypted credentials, persistent settings, global hold helper, and cancellation ownership.
+- **Main:** Windows speech processes, OpenAI requests, DPAPI-encrypted credentials, persistent settings, global hold helper, background research jobs, tray lifecycle, and cancellation ownership.
 - `contextIsolation` and `sandbox` are enabled; `nodeIntegration` is disabled.
 - IPC is restricted to the app's own main frame and expected renderer origin. Requests and settings are validated again in the main process.
 - Audio is capped at 60 seconds and 12 MiB. Raw audio and transcripts are not logged or persisted by the app.
 - Navigation and new windows are denied; microphone permission is limited to the app's own renderer.
 - Settings updates are serialized. API keys exist only in memory and as DPAPI ciphertext; they are never returned to the renderer or written to logs.
-- There is no generated code or shell execution. The action surface is limited to typed, policy-checked desktop tools. High-impact tools stay out of model selection; the bounded loop can only continue with the same validated low-risk surface.
+- There is no generated code or shell execution. The action surface is limited to typed, policy-checked desktop tools. The agent runtime sees every registered tool, while risk is enforced by the policy engine and the expiring confirmation state machine; duplicate calls are rejected and each turn is capped.
+- Closing the main window hides it to the system tray instead of quitting; **Quit Jarvis** in the tray menu performs the real exit. **Start with Windows** is stored in settings and applied through Electron's login-item API.
+- Long-term memory facts can be removed one at a time with `forget_memory`; `reset_conversation` clears only short-term session state. `copy_text` is a low-risk typed action that writes to the Windows clipboard through the desktop adapter.
 
 ## Verification results and limits
 

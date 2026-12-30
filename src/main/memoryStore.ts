@@ -336,6 +336,45 @@ export class MemoryStore {
     return `Possibly relevant long-term memory:\n${lines.join('\n')}`
   }
 
+  /**
+   * Removes a single durable fact matching an exact topic/alias or all query
+   * tokens. Ambiguous matches are returned as candidates instead of deleting.
+   */
+  forgetFact(query: string): { removed: MemoryFact[]; candidates: string[] } {
+    const trimmed = query.trim()
+    const target = compact(trimmed)
+    if (!target) return { removed: [], candidates: [] }
+
+    const exact = this.facts.filter((fact) => {
+      if (compact(fact.topic) === target) return true
+      if (fact.canonical && compact(fact.canonical) === target) return true
+      return fact.aliases.some((alias) => compact(alias) === target)
+    })
+
+    let matches = exact
+    if (matches.length === 0) {
+      const queryTokens = tokens(trimmed)
+      if (queryTokens.length > 0) {
+        matches = this.facts.filter((fact) => {
+          const haystack = compact(
+            [fact.topic, fact.content, fact.canonical ?? '', ...fact.aliases].join(' '),
+          )
+          return queryTokens.every((token) => haystack.includes(token))
+        })
+      }
+    }
+
+    if (matches.length === 0) return { removed: [], candidates: [] }
+    if (matches.length > 1) {
+      return { removed: [], candidates: matches.map((fact) => fact.topic) }
+    }
+
+    const removed = matches[0]
+    this.facts = this.facts.filter((fact) => fact.id !== removed.id)
+    this.schedulePersist()
+    return { removed: [{ ...removed }], candidates: [] }
+  }
+
   async clear(): Promise<void> {
     this.facts = []
     this.episodes = []

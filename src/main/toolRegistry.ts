@@ -450,6 +450,29 @@ export class ToolRegistry {
         },
       },
     ],
+    [
+      'copy_text',
+      {
+        name: 'copy_text',
+        description:
+          'Copy text to the clipboard. Use only when the user explicitly asks to copy something. For long text such as a research report, call get_research_report first and copy that text.',
+        parameters: objectParameters({
+          text: { type: 'string', description: 'Text to place on the clipboard.' },
+        }),
+        risk: 'low',
+        plannerExposed: false,
+        build(input) {
+          const parsed = z
+            .object({ text: z.string().trim().min(1).max(12_000) })
+            .strict()
+            .safeParse(input)
+          return parsed.success ? parseAction({ type: 'copy_text', text: parsed.data.text }) : null
+        },
+        summarize() {
+          return 'Copy text to the clipboard'
+        },
+      },
+    ],
   ])
 
   get(name: string): ToolDefinition | undefined {

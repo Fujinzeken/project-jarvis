@@ -221,6 +221,23 @@ describe('AgentRuntime', () => {
     expect(openUrl?.function.description).toContain('Do not use this to search')
   })
 
+  it('clears short-term conversation state when reset_conversation is called', async () => {
+    const session = new AgentSession()
+    session.recordUser('we were talking about mana bolt')
+    session.remember('recipient', 'Alex')
+    session.setPending({ intent: 'send_message', slots: { recipient: 'Alex' }, missing: ['message'] })
+    const model = scriptedModel([toolCall('call_1', 'reset_conversation', {})])
+
+    const turn = await runtime({ model, session }).respond('Start a new topic')
+
+    expect(turn).toMatchObject({ kind: 'text' })
+    expect(turn.response).toContain('fresh topic')
+    expect(model.calls[0].tools.map((tool) => tool.function.name)).toContain('reset_conversation')
+    expect(session.resolvePronoun('her')).toBeUndefined()
+    expect(session.pendingSlots()).toBeNull()
+    expect(session.history().some((entry) => entry.content.includes('mana bolt'))).toBe(false)
+  })
+
   it('injects long-term memory and records each turn as an episode', async () => {
     const memory = {
       summary: vi.fn().mockReturnValue('- Mana Bolt analysis: Lower the mana cost or raise damage.'),

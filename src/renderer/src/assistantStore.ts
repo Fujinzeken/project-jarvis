@@ -142,6 +142,8 @@ function summarizeAction(action: AssistantAction): string {
       return `Send a Telegram message to ${action.recipient}`
     case 'type_text':
       return action.targetApp ? `Type text into ${action.targetApp}` : 'Type text into the active app'
+    case 'copy_text':
+      return 'Copy text to the clipboard'
     case 'open_url':
       return 'Open a web page'
     case 'open_project':
@@ -447,6 +449,7 @@ export function createAssistantStore(services: AssistantServices) {
       settings: {
         speechEnabled: true,
         reviewTranscript: false,
+        startWithWindows: false,
         vocabulary: [],
         projects: [],
         workspaceRoots: [],
