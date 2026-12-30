@@ -118,6 +118,7 @@ function createWindow(): void {
     autoHideMenuBar: true,
     backgroundColor: '#0b0d10',
     title: 'Jarvis',
+    icon: join(app.getAppPath(), 'resources', 'windows', 'jarvis.ico'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

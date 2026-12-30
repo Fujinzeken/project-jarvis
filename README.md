@@ -42,6 +42,25 @@ If npm is configured to ignore dependency install scripts and startup reports `E
 fnm exec --using=24.15.0 cmd /c "node node_modules\electron\install.js"
 ```
 
+### Desktop and Start Menu shortcuts
+
+After `npm install` and a build (`npm run build`), create launcher shortcuts so you can start Jarvis without a terminal:
+
+```powershell
+npm run shortcuts
+```
+
+This creates **Desktop → Jarvis** and **Start Menu → Jarvis**, pointing at the local Electron runtime with a custom Jarvis icon. Double-clicking launches Jarvis with no console window; launching it again while Jarvis is running brings the existing window forward instead of opening a second instance.
+
+Optional extra switches:
+
+```powershell
+npm run shortcuts -- -Autostart   # also add a Windows Startup shortcut (starts on sign-in)
+npm run shortcuts -- -Remove      # remove Desktop, Start Menu and Startup shortcuts
+```
+
+These are development shortcuts tied to the repo location; the signed installer will provide its own shortcuts later.
+
 ## Hold-to-talk controls
 
 - **Hold either Ctrl key for 350 ms:** start recording.

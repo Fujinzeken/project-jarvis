@@ -187,7 +187,8 @@ These are extensions beyond the original MVP milestones.
 ## Reliability and operations
 
 - [ ] Windows installer, app identity and signed executable
-- [ ] Tray mode, autostart and clean update path
+- [x] Desktop and Start Menu launcher shortcuts (`npm run shortcuts`), optional Startup shortcut with `-Autostart`
+- [ ] Tray mode and clean update path
 - [ ] Integration tests for Telegram, TTS, app launching and window focus
 - [ ] Recovery when an application changes its accessibility tree
 - [ ] Contact-memory management UI, export and reset

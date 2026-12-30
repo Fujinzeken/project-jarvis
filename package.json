@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:daily": "vitest run tests/dailyWorkflows.test.ts"
+    "test:daily": "vitest run tests/dailyWorkflows.test.ts",
+    "shortcuts": "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/create-windows-shortcuts.ps1"
   },
   "engines": {
     "node": ">=22"
