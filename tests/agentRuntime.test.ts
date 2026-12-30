@@ -209,9 +209,11 @@ describe('AgentRuntime', () => {
     await runtime({ model }).respond('check the weather forecast for Lagos today')
 
     const system = String(model.calls[0].messages[0].content)
-    expect(system).toContain('call research_web')
+    expect(system).toContain('stable general facts')
+    expect(system).toContain('Do not call a tool just to confirm')
+    expect(system.toLowerCase()).toContain('call research_web')
     expect(system).toContain('start_research_job')
-    expect(system).toContain('open_url cannot read')
+    expect(system).toContain('live/current information')
     const tools = model.calls[0].tools
     const research = tools.find((tool) => tool.function.name === 'research_web')
     expect(research?.function.description).toContain('weather')

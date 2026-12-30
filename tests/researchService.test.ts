@@ -23,43 +23,43 @@ const provider: SearchProvider = {
 }
 
 describe('web research', () => {
-  it('opens the visible search and summarizes provider results', async () => {
-    const openBrowser = vi.fn().mockResolvedValue(undefined)
+  it('summarizes provider results without opening browser tabs', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(completion('A ninja was a covert agent.'))
-    const service = new WebResearchService(
-      () => 'sk-test-key',
-      provider,
-      fetchImpl,
-      openBrowser,
-    )
+    const service = new WebResearchService(() => 'sk-test-key', provider, fetchImpl)
 
     await expect(service.research('ninja')).resolves.toBe('A ninja was a covert agent.')
-    expect(openBrowser).toHaveBeenCalledWith(expect.stringContaining('google.com/search'))
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
     const init = fetchImpl.mock.calls[0][1] as RequestInit
     expect(String(init.body)).toContain('wikipedia.org')
   })
 
-  it('reports browser extraction failure without inventing an answer', async () => {
+  it('reports provider failure without inventing an answer', async () => {
     const service = new WebResearchService(
       () => 'sk-test-key',
-      { search: vi.fn().mockRejectedValue(new Error('browser unavailable')) },
+      { search: vi.fn().mockRejectedValue(new Error('provider unavailable')) },
       vi.fn(),
-      vi.fn().mockResolvedValue(undefined),
     )
 
-    await expect(service.research('ninja')).resolves.toContain('could not read')
+    const result = await service.research('ninja')
+    expect(result).toContain('could not read')
+    expect(result).not.toContain('Google')
   })
 
-  it('still opens the browser when summarization is unavailable', async () => {
-    const openBrowser = vi.fn().mockResolvedValue(undefined)
-    const service = new WebResearchService(
-      () => null,
-      provider,
-      vi.fn(),
-      openBrowser,
-    )
+  it('explains when summarization needs an OpenAI key', async () => {
+    const service = new WebResearchService(() => null, provider, vi.fn())
 
     await expect(service.research('ninja')).resolves.toContain('needs an OpenAI key')
-    expect(openBrowser).toHaveBeenCalledOnce()
+  })
+
+  it('returns a condensed excerpt without claiming it opened a page', async () => {
+    const service = new WebResearchService(
+      () => 'sk-test-key',
+      provider,
+      vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 500 })),
+    )
+
+    const result = await service.research('ninja')
+    expect(result).toContain('Here is what I could read')
+    expect(result).not.toContain('opened Google')
   })
 })

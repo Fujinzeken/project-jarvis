@@ -167,7 +167,7 @@ This is a medium-risk action and is not available for autonomous model selection
 Jarvis is a single tool-using agent, not a phrase matcher in front of a chat model:
 
 - Every turn goes to the model with the full tool list, session memory, long-term memory and read-only grounding tools. The model is called through the OpenAI Responses API with reasoning enabled (`reasoning.effort = low`) so it can reconcile corrections and context before calling a tool.
-- The model decides whether to answer, call a tool, or ask one short clarifying question (`ask_user`).
+- The model decides whether to answer, call a tool, or ask one short clarifying question (`ask_user`). It answers stable general knowledge directly and reaches for web tools only for live/current or uncertain information.
 - Typed tools are validated in the main process. Risk is enforced by policy and confirmation, not by hiding capabilities from the model.
 - One turn can run up to four tool steps. Every result is fed back so the model can verify, retry or explain what happened.
 - `find_contacts`, `list_open_windows`, `search_files`, `list_agent_sessions` and `read_last_messages` resolve real names and recent chat context before an action is proposed, so the model never invents a contact, app, session or path.
@@ -229,7 +229,7 @@ Ask:
 - “Check today’s weather forecast for Lagos, Nigeria.”
 - “Google quantum computing.”
 
-Jarvis opens the Google search visibly in the default browser, then runs a search provider behind a swappable interface:
+Jarvis queries a search provider behind a swappable interface — no extra browser tab is opened for a lookup or a research job:
 
 - **Tavily** is used when a Tavily API key is saved in **Settings → Tavily web search API key** (encrypted with Windows DPAPI). It returns clean ranked results, snippets and a synthesized answer.
 - **DuckDuckGo HTML** is the keyless fallback. It needs no browser or API key and was verified against live Lagos weather results.

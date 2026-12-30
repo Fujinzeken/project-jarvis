@@ -1,4 +1,3 @@
-import { shell } from 'electron'
 import { z } from 'zod'
 
 import { createSearchProvider, type SearchProvider, type SearchResult } from './searchProvider'
@@ -33,27 +32,22 @@ export class WebResearchService {
     private readonly getApiKey: () => string | null,
     private readonly searchProvider: SearchProvider = createSearchProvider(),
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly openBrowser: (url: string) => Promise<void> = (url) =>
-      shell.openExternal(url, { activate: true }),
   ) {}
 
   async research(query: string): Promise<string> {
-    const visibleUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`
-    await this.openBrowser(visibleUrl)
-
     let search
     try {
       search = await this.searchProvider.search(query)
     } catch {
-      return `I opened the Google search for “${query}”, but the browser automation could not read the results.`
+      return `I could not read web results for “${query}”. The search provider failed or was unavailable.`
     }
     if (!search.pageText.trim() && search.results.length === 0) {
-      return `I opened the Google search for “${query}”, but I could not read useful results.`
+      return `I could not find useful web results for “${query}”.`
     }
 
     const apiKey = this.getApiKey()
     if (!apiKey) {
-      return `I opened the Google search for “${query}”, but summarization needs an OpenAI key.`
+      return `I found web results for “${query}”, but summarization needs an OpenAI key.`
     }
 
     try {
@@ -91,7 +85,7 @@ export class WebResearchService {
       return content
     } catch {
       const condensed = search.pageText.replace(/\s+/g, ' ').trim().slice(0, 700)
-      return `I opened Google for “${query}”. Here is what I could read: ${condensed}`
+      return `Here is what I could read for “${query}”: ${condensed}`
     }
   }
 }

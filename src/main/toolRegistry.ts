@@ -141,7 +141,7 @@ export class ToolRegistry {
       {
         name: 'research_web',
         description:
-          'Search the web, read the results and return a concise spoken answer. Use this for any web lookup: weather, news, prices, definitions, current facts, comparisons, or "check/look up/research X". Prefer this over open_url when the user wants information rather than just a page opened.',
+          'Search the web, read the results and return a concise spoken answer. Use only for live/current information (weather, news, prices, schedules, recent events) or specific facts you are unsure about. Do not call it just to confirm stable general knowledge you already know. Prefer this over open_url when the user wants information rather than just a page opened.',
         parameters: objectParameters({
           query: { type: 'string', description: 'Search query.' },
         }),
